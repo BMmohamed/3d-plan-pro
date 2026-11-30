@@ -29,15 +29,17 @@ import {
 } from 'lucide-react';
 import type { ApartmentStatus, ApartmentUnit, PlanViewerType, ProjectPlan } from '@/types/project';
 import {
-  checkDiskWritable,
+  changeAdminPassword,
+  checkBackendStorageStatus,
+  clearSessionAdminPassword,
   deleteProject,
   downloadProjectsJson,
-  getAdminPassword,
   loadAllProjects,
   reorderProjects,
   resetBrowserOverrides,
   saveProject,
-  setAdminPassword,
+  verifyAdminLogin,
+  type BackendStorageStatus,
 } from '@/lib/projectsStore';
 import {
   extractFilesFromDataTransfer,
@@ -118,6 +120,7 @@ export function AdminDashboard() {
   // Projects state
   const [projects, setProjects] = useState<ProjectPlan[]>([]);
   const [diskWritable, setDiskWritable] = useState(false);
+  const [backendStatus, setBackendStatus] = useState<BackendStorageStatus | null>(null);
   const [hasOverrides, setHasOverrides] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -161,10 +164,25 @@ export function AdminDashboard() {
 
   const refreshData = useCallback(async () => {
     setLoading(true);
-    const [loaded, writable] = await Promise.all([loadAllProjects(), checkDiskWritable()]);
+    const [loaded, status] = await Promise.all([
+      loadAllProjects({ includeHidden: true }),
+      checkBackendStorageStatus(),
+    ]);
+    if (status.supabase.configured && status.supabase.schemaReady && status.authorized === false) {
+      clearSessionAdminPassword();
+      try {
+        window.sessionStorage.removeItem(SESSION_AUTH_KEY);
+      } catch {
+        // Ignore
+      }
+      setAuthed(false);
+      setLoading(false);
+      return;
+    }
     setProjects(loaded.projects);
     setHasOverrides(loaded.hasBrowserOverrides);
-    setDiskWritable(writable);
+    setBackendStatus(status);
+    setDiskWritable(status.writable);
     setLoading(false);
   }, []);
 
@@ -194,10 +212,11 @@ export function AdminDashboard() {
     return () => URL.revokeObjectURL(url);
   }, [thumbnailFileBlob]);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const expected = getAdminPassword();
-    if (passwordInput === expected) {
+    setAuthError('');
+    const result = await verifyAdminLogin(passwordInput);
+    if (result.ok) {
       setAuthed(true);
       setAuthError('');
       setPasswordInput('');
@@ -207,12 +226,13 @@ export function AdminDashboard() {
         // Ignore
       }
     } else {
-      setAuthError('كلمة المرور غير صحيحة. يرجى المحاولة مجدداً.');
+      setAuthError(result.error || 'كلمة المرور غير صحيحة. يرجى المحاولة مجدداً.');
     }
   };
 
   const handleLogout = () => {
     setAuthed(false);
+    clearSessionAdminPassword();
     try {
       window.sessionStorage.removeItem(SESSION_AUTH_KEY);
     } catch {
@@ -444,12 +464,17 @@ export function AdminDashboard() {
 
       showToast(
         'success',
-        res.mode === 'disk'
-          ? 'تم حفظ المخطط وملفاته في مجلد public/projects بنجاح!'
-          : 'تم حفظ المخطط محلياً في المتصفح بنجاح!'
+        res.mode === 'supabase'
+          ? 'تم حفظ المخطط وملفاته في قاعدة بيانات Supabase بنجاح!'
+          : res.mode === 'disk'
+            ? 'تم حفظ المخطط وملفاته في مجلد public/projects بنجاح!'
+            : 'تم حفظ المخطط محلياً في المتصفح بنجاح!'
       );
-    } catch {
-      showToast('error', 'حدث خطأ أثناء حفظ المخطط.');
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'حدث خطأ أثناء حفظ المخطط.'
+      );
     } finally {
       setSaving(false);
     }
@@ -484,13 +509,8 @@ export function AdminDashboard() {
     showToast('success', 'تم حذف المخطط بنجاح.');
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    const expected = getAdminPassword();
-    if (currPassInput !== expected) {
-      showToast('error', 'كلمة المرور الحالية غير صحيحة.');
-      return;
-    }
     if (newPassInput.trim().length < 4) {
       showToast('error', 'يرجى إدخال كلمة مرور جديدة من 4 أحرف أو أرقام على الأقل.');
       return;
@@ -499,12 +519,23 @@ export function AdminDashboard() {
       showToast('error', 'كلمتا المرور الجديدتان غير متطابقتين.');
       return;
     }
-    setAdminPassword(newPassInput);
+
+    const res = await changeAdminPassword(currPassInput, newPassInput);
+    if (!res.ok) {
+      showToast('error', res.error || 'كلمة المرور الحالية غير صحيحة.');
+      return;
+    }
+
     setCurrPassInput('');
     setNewPassInput('');
     setConfirmPassInput('');
     setShowPassSettings(false);
-    showToast('success', 'تم تحديث كلمة مرور لوحة التحكم بنجاح.');
+    showToast(
+      'success',
+      res.mode === 'supabase'
+        ? 'تم تحديث كلمة مرور لوحة التحكم في قاعدة بيانات Supabase بنجاح.'
+        : 'تم تحديث كلمة مرور لوحة التحكم محلياً بنجاح.'
+    );
   };
 
   const handleResetOverrides = async () => {
@@ -625,15 +656,24 @@ export function AdminDashboard() {
               <div className="flex items-center gap-2 text-xs">
                 <span
                   className={`inline-flex items-center gap-1 font-semibold ${
-                    diskWritable
+                    backendStatus?.storageMode === 'supabase' || diskWritable
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : 'text-amber-600 dark:text-amber-400'
                   }`}
                 >
                   <HardDrive className="h-3.5 w-3.5" />
-                  {diskWritable
-                    ? 'حفظ مباشر في مجلد public/projects'
-                    : 'تخزين محلي في المتصفح (LocalStorage + IndexedDB)'}
+                  {backendStatus?.storageMode === 'supabase'
+                    ? 'متصل بسحابة Supabase (تخزين دائم ومشترك لجميع المستخدمين)'
+                    : diskWritable
+                      ? 'حفظ مباشر في مجلد public/projects'
+                      : backendStatus?.supabase.configured &&
+                          (!backendStatus.supabase.schemaReady ||
+                            !backendStatus.supabase.bucketReady)
+                        ? 'مربوط بـ Supabase — يلزم تنفيذ ملف SQL Migration لإنشاء الجدول والمخزن'
+                        : backendStatus?.supabasePublicConfigured &&
+                            !backendStatus?.supabase.configured
+                          ? 'أضف مفتاح SUPABASE_SECRET_KEY في إعدادات الخادم لتفعيل التخزين السحابي'
+                          : 'تخزين محلي في المتصفح (LocalStorage + IndexedDB)'}
                 </span>
               </div>
             </div>

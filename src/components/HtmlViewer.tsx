@@ -39,6 +39,27 @@ export function HtmlViewer({ project, onBack }: HtmlViewerProps) {
         return;
       }
       if (res.isBlob) blobUrlToRevoke = res.url;
+
+      // Remote storage buckets (e.g. Supabase Storage) may serve HTML with a sandbox/text-plain header.
+      // Fetch and wrap in a local text/html Blob so interactive JS viewers render properly.
+      if (!res.isBlob && /^https?:\/\//i.test(res.url)) {
+        try {
+          const resp = await fetch(res.url);
+          if (resp.ok) {
+            const htmlText = await resp.text();
+            if (!active) return;
+            const htmlBlob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
+            const objUrl = URL.createObjectURL(htmlBlob);
+            blobUrlToRevoke = objUrl;
+            setIframeSrc(objUrl);
+            setLoading(false);
+            return;
+          }
+        } catch {
+          // Fallback to direct URL if fetch fails
+        }
+      }
+
       setIframeSrc(res.url);
       setLoading(false);
     }

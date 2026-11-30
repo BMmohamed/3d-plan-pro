@@ -1702,6 +1702,9 @@ export function ThreeViewer({
                     (texUrl) =>
                       new Promise<void>((resolve) => {
                         const img = new Image();
+                        if (/^https?:\/\//i.test(texUrl)) {
+                          img.crossOrigin = 'anonymous';
+                        }
                         img.onload = () => resolve();
                         img.onerror = () => resolve();
                         img.src = texUrl;
