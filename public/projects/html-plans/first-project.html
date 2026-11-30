@@ -189,6 +189,18 @@
       </div>
 
       <div class="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
+        <span class="text-[11px] font-bold text-slate-600">باقي الشقق:</span>
+        <div class="flex rounded-xl bg-slate-900/5 p-0.5">
+          <button id="focus-translucent-btn" type="button" class="rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm transition">
+            شفاف 20%
+          </button>
+          <button id="focus-isolate-btn" type="button" class="rounded-lg px-2.5 py-1 text-[11px] font-bold text-slate-600 transition hover:text-slate-900">
+            إخفاء البقية
+          </button>
+        </div>
+      </div>
+
+      <div class="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
         <button id="toggle-labels-btn" class="flex-1 rounded-xl bg-slate-900/5 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-sky-600 hover:text-white">
           إخفاء بطاقات الغرف
         </button>
@@ -345,6 +357,13 @@
           <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12l8.954-8.955a1.126 1.126 0 011.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" />
         </svg>
         <span id="toggle-roof-label">إظهار الأسقف</span>
+      </button>
+
+      <button id="toggle-hide-others-btn" title="تبديل بين إظهار باقي الشقق بشفافية 20% أو إخفائها تماماً عند اختيار شقة" class="hidden items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10" style="display: none;">
+        <svg class="h-4 w-4 text-sky-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+        </svg>
+        <span id="toggle-hide-others-label">إخفاء باقي الشقق</span>
       </button>
 
       <button id="toggle-minimap-btn" title="إظهار/إخفاء الخريطة المصغرة 2D" class="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
@@ -932,6 +951,7 @@
     let minimapExpanded = false;
     let showRoomLabels = true;
     let showRoofIn3D = false;
+    let isolateHideOthers = false;
     let wallCollisionEnabled = true;
     let autoRotateEnabled = false;
     let clickSelectEnabled = true;
@@ -976,6 +996,10 @@
     const enterAptTourBtn = document.getElementById('enter-apt-tour-btn');
     const toggleRoofBtn = document.getElementById('toggle-roof-btn');
     const toggleRoofLabel = document.getElementById('toggle-roof-label');
+    const focusTranslucentBtn = document.getElementById('focus-translucent-btn');
+    const focusIsolateBtn = document.getElementById('focus-isolate-btn');
+    const toggleHideOthersBtn = document.getElementById('toggle-hide-others-btn');
+    const toggleHideOthersLabel = document.getElementById('toggle-hide-others-label');
     const toggleAutoRotateBtn = document.getElementById('toggle-autorotate-btn');
     const toggleClickSelectBtn = document.getElementById('toggle-click-select-btn');
     const toggleCollisionBtn = document.getElementById('toggle-collision-btn');
@@ -1240,9 +1264,10 @@
         cameraMode === 'tour360' && !awaitingTourPlacement && !descendingAboveCeiling
           ? true
           : showRoofIn3D;
+      const hideOthers = activeApt !== 'all' && isolateHideOthers;
       for (const m of allMeshes) {
         if (m.userData.isRoof) {
-          m.visible = roofVisible;
+          m.visible = hideOthers && !m.userData.isSelectedInFilter ? false : roofVisible;
         }
       }
       if (toggleRoofBtn && toggleRoofLabel) {
@@ -1251,6 +1276,33 @@
         toggleRoofBtn.classList.toggle('text-white', isOnIn3D);
         toggleRoofBtn.classList.toggle('text-slate-700', !isOnIn3D);
         toggleRoofLabel.textContent = showRoofIn3D ? 'إخفاء الأسقف' : 'إظهار الأسقف';
+      }
+    }
+
+    function syncIsolationModeUI() {
+      const isSpecificApt = activeApt !== 'all';
+      if (toggleHideOthersBtn && toggleHideOthersLabel) {
+        toggleHideOthersBtn.classList.toggle('hidden', !isSpecificApt);
+        toggleHideOthersBtn.classList.toggle('flex', isSpecificApt);
+        toggleHideOthersBtn.style.display = isSpecificApt ? 'flex' : 'none';
+        toggleHideOthersBtn.classList.toggle('bg-sky-600', isolateHideOthers);
+        toggleHideOthersBtn.classList.toggle('text-white', isolateHideOthers);
+        toggleHideOthersBtn.classList.toggle('shadow-md', isolateHideOthers);
+        toggleHideOthersBtn.classList.toggle('shadow-sky-600/25', isolateHideOthers);
+        toggleHideOthersBtn.classList.toggle('text-slate-700', !isolateHideOthers);
+        toggleHideOthersLabel.textContent = isolateHideOthers ? 'شفاف 20%' : 'إخفاء باقي الشقق';
+      }
+
+      if (focusTranslucentBtn && focusIsolateBtn) {
+        focusTranslucentBtn.classList.toggle('bg-sky-600', !isolateHideOthers);
+        focusTranslucentBtn.classList.toggle('text-white', !isolateHideOthers);
+        focusTranslucentBtn.classList.toggle('shadow-sm', !isolateHideOthers);
+        focusTranslucentBtn.classList.toggle('text-slate-600', isolateHideOthers);
+
+        focusIsolateBtn.classList.toggle('bg-sky-600', isolateHideOthers);
+        focusIsolateBtn.classList.toggle('text-white', isolateHideOthers);
+        focusIsolateBtn.classList.toggle('shadow-sm', isolateHideOthers);
+        focusIsolateBtn.classList.toggle('text-slate-600', !isolateHideOthers);
       }
     }
 
@@ -1304,15 +1356,25 @@
       updateMinimapVisibility();
     }
 
-    // تطبيق الشفافية واللون المزدوج للأرضيات حسب اختيار الشقة
+    // تطبيق الشفافية واللون المزدوج للأرضيات حسب اختيار الشقة ونمط العزل
     function applyIsolationAndFloorColors(aptKey) {
       const isAll = aptKey === 'all';
-      const roofVisible = cameraMode === 'tour360' ? true : showRoofIn3D;
+      const hideOthers = !isAll && isolateHideOthers;
+      const descendingAboveCeiling = Boolean(tourEntryTween && camera.position.y > 2.95);
+      const roofVisible =
+        cameraMode === 'tour360' && !awaitingTourPlacement && !descendingAboveCeiling
+          ? true
+          : showRoofIn3D;
 
       for (const m of allMeshes) {
-        m.visible = m.userData.isRoof ? roofVisible : true;
         const isMatched = isAll || meshMatchesFilter(m.name, aptKey);
         m.userData.isSelectedInFilter = isMatched;
+
+        if (hideOthers && !isMatched) {
+          m.visible = false;
+        } else {
+          m.visible = m.userData.isRoof ? roofVisible : true;
+        }
 
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         for (const mat of mats) {
@@ -1340,7 +1402,7 @@
             mat.transparent = snap.origTransparent;
             mat.depthWrite = true;
           } else {
-            mat.opacity = 0.15;
+            mat.opacity = 0.20;
             mat.transparent = true;
             mat.depthWrite = false;
           }
@@ -1352,6 +1414,7 @@
       colliderMeshes = allMeshes.filter(
         (m) => m.userData.isCollider && (isAll || m.userData.isSelectedInFilter)
       );
+      syncIsolationModeUI();
     }
 
     // بناء بطاقات الغرف العائمة وبطاقة معلومات الشقة
@@ -1876,6 +1939,21 @@
       }
       syncRoofVisibility();
     });
+
+    function setIsolateHideMode(hide) {
+      isolateHideOthers = Boolean(hide);
+      applyIsolationAndFloorColors(activeApt);
+    }
+
+    if (focusTranslucentBtn) {
+      focusTranslucentBtn.addEventListener('click', () => setIsolateHideMode(false));
+    }
+    if (focusIsolateBtn) {
+      focusIsolateBtn.addEventListener('click', () => setIsolateHideMode(true));
+    }
+    if (toggleHideOthersBtn) {
+      toggleHideOthersBtn.addEventListener('click', () => setIsolateHideMode(!isolateHideOthers));
+    }
 
     toggleCollisionBtn.addEventListener('click', () => {
       wallCollisionEnabled = !wallCollisionEnabled;
