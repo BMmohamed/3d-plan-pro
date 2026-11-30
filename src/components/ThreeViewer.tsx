@@ -20,8 +20,14 @@ import {
   RotateCw,
   X,
 } from 'lucide-react';
-import type { ProjectPlan } from '@/types/project';
+import type { ApartmentFloorPrice, ProjectPlan } from '@/types/project';
 import { resolveAssetUrl } from '@/lib/indexedDbAssets';
+
+function formatAreaDisplay(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  return /[a-zA-Z\u0600-\u06FF²]/.test(trimmed) ? trimmed : `${trimmed} م²`;
+}
 
 interface ThreeViewerProps {
   project: ProjectPlan;
@@ -386,8 +392,9 @@ export function ThreeViewer({
     name: string;
     subtitle: string;
     roomsCount: number;
-    grossAreaText: string;
-    netArea: number;
+    netAreaText: string;
+    wajibaAreaText: string;
+    floorPrices: ApartmentFloorPrice[];
   } | null>(null);
 
   // Imperative 3D engine state refs for zero-lag 60fps animation
@@ -488,16 +495,35 @@ export function ThreeViewer({
   ]);
 
   const unitMetaMap = useMemo(() => {
-    const map: Record<string, { label: string; grossArea?: string; description: string }> = {};
+    const map: Record<
+      string,
+      {
+        label: string;
+        netArea?: string;
+        areaWithWajiba?: string;
+        grossArea?: string;
+        description: string;
+        floorPrices: ApartmentFloorPrice[];
+      }
+    > = {};
     for (const apt of project.apartments) {
       map[apt.id.toLowerCase()] = {
         label: apt.label || apt.id,
+        netArea: apt.netArea,
+        areaWithWajiba: apt.areaWithWajiba,
         grossArea: apt.area,
         description: apt.rooms || '',
+        floorPrices: Array.isArray(apt.floorPrices)
+          ? apt.floorPrices.filter((fp) => fp.floor?.trim() || fp.price?.trim())
+          : [],
       };
     }
     if (!map.core) {
-      map.core = { label: 'النواة والدرج', description: 'الدرج والمصاعد والمدخل المشترك' };
+      map.core = {
+        label: 'النواة والدرج',
+        description: 'الدرج والمصاعد والمدخل المشترك',
+        floorPrices: [],
+      };
     }
     return map;
   }, [project.apartments]);
@@ -1054,14 +1080,17 @@ export function ThreeViewer({
 
       const safeRooms = rooms || [];
       const totalNet = safeRooms.reduce((sum, r) => sum + r.netArea, 0);
+      const manualNet = formatAreaDisplay(info.netArea);
+      const manualWajiba = formatAreaDisplay(info.areaWithWajiba || info.grossArea);
 
       setSelectedSummary({
         code: aptKey,
         name: info.label,
         subtitle: info.description || '',
         roomsCount: safeRooms.length,
-        grossAreaText: info.grossArea || (totalNet > 0 ? `${Math.round(totalNet * 1.15)} م²` : '—'),
-        netArea: totalNet,
+        netAreaText: manualNet || (totalNet > 0 ? `${totalNet.toFixed(1)} م²` : '—'),
+        wajibaAreaText: manualWajiba || '—',
+        floorPrices: info.floorPrices,
       });
 
       if (!labelsOn || !layer) return;
@@ -2075,7 +2104,7 @@ export function ThreeViewer({
 
       {/* Right Side Stack: Apartment Summary Card + 360° Tour Helper */}
       {!loading && !errorMsg && (
-        <div className="pointer-events-none fixed right-4 top-20 z-20 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:right-6 sm:top-24">
+        <div className="pointer-events-none fixed right-4 top-20 z-20 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:right-6 sm:top-24 sm:w-80">
           {selectedSummary && (
             <div className="pointer-events-auto rounded-2xl border border-white/90 bg-white/85 p-4 shadow-xl shadow-sky-900/10 backdrop-blur-xl">
               <div className="flex items-start justify-between gap-2">
@@ -2096,19 +2125,46 @@ export function ThreeViewer({
               </div>
 
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-xl border border-sky-500/20 bg-sky-500/10 px-3 py-2">
-                  <div className="text-[10px] font-semibold text-slate-500">المساحة القائمة</div>
-                  <div className="mt-0.5 text-sm font-extrabold text-slate-900">
-                    {selectedSummary.grossAreaText}
+                <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
+                  <div className="text-[10px] font-semibold text-slate-500">مساحة الشقة (صافي)</div>
+                  <div className="mt-0.5 text-sm font-extrabold text-emerald-700">
+                    {selectedSummary.netAreaText}
                   </div>
                 </div>
-                <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
-                  <div className="text-[10px] font-semibold text-slate-500">صافي الغرف</div>
-                  <div className="mt-0.5 text-sm font-extrabold text-emerald-700">
-                    {selectedSummary.netArea > 0 ? `${selectedSummary.netArea.toFixed(1)} م²` : '— م²'}
+                <div className="rounded-xl border border-sky-500/20 bg-sky-500/10 px-3 py-2">
+                  <div className="text-[10px] font-semibold text-slate-500">المساحة مع الوجيبة</div>
+                  <div className="mt-0.5 text-sm font-extrabold text-slate-900">
+                    {selectedSummary.wajibaAreaText}
                   </div>
                 </div>
               </div>
+
+              {selectedSummary.floorPrices.length > 0 && (
+                <div className="mt-2.5 border-t border-slate-200/80 pt-2.5">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-slate-600">
+                    <span>الأسعار حسب الطابق</span>
+                    <span className="text-[10px] font-semibold text-amber-700">
+                      {selectedSummary.floorPrices.length}{' '}
+                      {selectedSummary.floorPrices.length === 1 ? 'طابق' : 'طوابق'}
+                    </span>
+                  </div>
+                  <div className="max-h-36 space-y-1.5 overflow-y-auto pr-0.5">
+                    {selectedSummary.floorPrices.map((fp, idx) => (
+                      <div
+                        key={`${fp.floor}-${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="font-bold text-slate-700">
+                          {fp.floor || `طابق ${idx + 1}`}
+                        </span>
+                        <span dir="auto" className="font-extrabold text-amber-800">
+                          {fp.price || '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
                 <span className="text-[11px] font-bold text-slate-600">باقي الشقق:</span>

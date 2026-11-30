@@ -88,12 +88,12 @@ function createEmptyForm(): FormState {
     htmlFile: '',
     visible: true,
     apartments: [
-      { id: 'apt1', label: 'شقة 1', area: '', rooms: '', status: 'available' },
-      { id: 'apt1d', label: 'شقة 1 - دوبلكس', area: '', rooms: '', status: 'available' },
-      { id: 'apt2', label: 'شقة 2', area: '', rooms: '', status: 'available' },
-      { id: 'apt2d', label: 'شقة 2 - دوبلكس', area: '', rooms: '', status: 'available' },
-      { id: 'apt3', label: 'شقة 3', area: '', rooms: '', status: 'available' },
-      { id: 'apt4', label: 'شقة 4', area: '', rooms: '', status: 'available' },
+      { id: 'apt1', label: 'شقة 1', netArea: '', areaWithWajiba: '', area: '', rooms: '', status: 'available', floorPrices: [] },
+      { id: 'apt1d', label: 'شقة 1 - دوبلكس', netArea: '', areaWithWajiba: '', area: '', rooms: '', status: 'available', floorPrices: [] },
+      { id: 'apt2', label: 'شقة 2', netArea: '', areaWithWajiba: '', area: '', rooms: '', status: 'available', floorPrices: [] },
+      { id: 'apt2d', label: 'شقة 2 - دوبلكس', netArea: '', areaWithWajiba: '', area: '', rooms: '', status: 'available', floorPrices: [] },
+      { id: 'apt3', label: 'شقة 3', netArea: '', areaWithWajiba: '', area: '', rooms: '', status: 'available', floorPrices: [] },
+      { id: 'apt4', label: 'شقة 4', netArea: '', areaWithWajiba: '', area: '', rooms: '', status: 'available', floorPrices: [] },
     ],
   };
 }
@@ -350,9 +350,12 @@ export function AdminDashboard() {
     const newUnit: ApartmentUnit = {
       id: `apt${nextNum}`,
       label: `شقة ${nextNum}`,
+      netArea: '',
+      areaWithWajiba: '',
       area: '',
       rooms: '',
       status: 'available',
+      floorPrices: [],
     };
     const next = [...form.apartments, newUnit];
     setForm((prev) => ({ ...prev, apartments: next }));
@@ -362,6 +365,46 @@ export function AdminDashboard() {
   const updateApartmentRow = (idx: number, patch: Partial<ApartmentUnit>) => {
     setForm((prev) => {
       const next = prev.apartments.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+      return { ...prev, apartments: next };
+    });
+  };
+
+  const addFloorPriceRow = (aptIdx: number) => {
+    setForm((prev) => {
+      const next = prev.apartments.map((item, i) => {
+        if (i !== aptIdx) return item;
+        const currentPrices = item.floorPrices ? [...item.floorPrices] : [];
+        currentPrices.push({ floor: '', price: '' });
+        return { ...item, floorPrices: currentPrices };
+      });
+      return { ...prev, apartments: next };
+    });
+  };
+
+  const updateFloorPriceRow = (
+    aptIdx: number,
+    priceIdx: number,
+    patch: { floor?: string; price?: string }
+  ) => {
+    setForm((prev) => {
+      const next = prev.apartments.map((item, i) => {
+        if (i !== aptIdx) return item;
+        const updated = (item.floorPrices ?? []).map((fp, pi) =>
+          pi === priceIdx ? { ...fp, ...patch } : fp
+        );
+        return { ...item, floorPrices: updated };
+      });
+      return { ...prev, apartments: next };
+    });
+  };
+
+  const removeFloorPriceRow = (aptIdx: number, priceIdx: number) => {
+    setForm((prev) => {
+      const next = prev.apartments.map((item, i) => {
+        if (i !== aptIdx) return item;
+        const filtered = (item.floorPrices ?? []).filter((_, pi) => pi !== priceIdx);
+        return { ...item, floorPrices: filtered };
+      });
       return { ...prev, apartments: next };
     });
   };
@@ -387,7 +430,12 @@ export function AdminDashboard() {
       mtlFile: plan.mtlFile ?? '',
       htmlFile: plan.htmlFile ?? '',
       visible: plan.visible,
-      apartments: plan.apartments.map((a) => ({ ...a })),
+      apartments: plan.apartments.map((a) => ({
+        ...a,
+        netArea: a.netArea ?? '',
+        areaWithWajiba: a.areaWithWajiba ?? a.area ?? '',
+        floorPrices: a.floorPrices ? a.floorPrices.map((fp) => ({ ...fp })) : [],
+      })),
     });
     setQuickAptsText(plan.apartments.map((a) => a.id).join(', '));
     setObjFileBlob(undefined);
@@ -425,11 +473,27 @@ export function AdminDashboard() {
 
       const cleanedApartments = form.apartments
         .filter((a) => a.id.trim().length > 0)
-        .map((a) => ({
-          ...a,
-          id: a.id.trim(),
-          label: a.label.trim() || formatApartmentArabicLabel(a.id.trim()),
-        }));
+        .map((a) => {
+          const cleanNet = a.netArea?.trim() || '';
+          const cleanWajiba = a.areaWithWajiba?.trim() || '';
+          const cleanFloorPrices = (a.floorPrices ?? [])
+            .map((fp) => ({
+              floor: fp.floor.trim(),
+              price: fp.price.trim(),
+            }))
+            .filter((fp) => fp.floor.length > 0 || fp.price.length > 0);
+
+          return {
+            ...a,
+            id: a.id.trim(),
+            label: a.label.trim() || formatApartmentArabicLabel(a.id.trim()),
+            netArea: cleanNet || undefined,
+            areaWithWajiba: cleanWajiba || undefined,
+            area: cleanWajiba || cleanNet || a.area?.trim() || undefined,
+            rooms: a.rooms?.trim() || undefined,
+            floorPrices: cleanFloorPrices.length > 0 ? cleanFloorPrices : undefined,
+          };
+        });
 
       const projectPayload: ProjectPlan = {
         id: planId,
@@ -1181,60 +1245,166 @@ export function AdminDashboard() {
               </div>
 
               {/* Editable Apartments Grid */}
-              <div className="mt-4 space-y-2">
+              <div className="mt-4 space-y-3">
                 {form.apartments.map((apt, idx) => (
                   <div
                     key={`${apt.id}-${idx}`}
-                    className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200/70 bg-white/70 p-2.5 sm:grid-cols-12 dark:border-white/10 dark:bg-slate-900/60"
+                    className="space-y-3 rounded-2xl border border-slate-200/70 bg-white/75 p-3.5 dark:border-white/10 dark:bg-slate-900/65"
                   >
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={apt.id}
-                      onChange={(e) => updateApartmentRow(idx, { id: e.target.value })}
-                      placeholder="apt1"
-                      className="col-span-1 sm:col-span-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
-                    />
-                    <input
-                      type="text"
-                      value={apt.label}
-                      onChange={(e) => updateApartmentRow(idx, { label: e.target.value })}
-                      placeholder="اسم الشقة"
-                      className="col-span-1 sm:col-span-3 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
-                    />
-                    <input
-                      type="text"
-                      value={apt.area ?? ''}
-                      onChange={(e) => updateApartmentRow(idx, { area: e.target.value })}
-                      placeholder="المساحة (145 م²)"
-                      className="col-span-1 sm:col-span-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
-                    />
-                    <input
-                      type="text"
-                      value={apt.rooms ?? ''}
-                      onChange={(e) => updateApartmentRow(idx, { rooms: e.target.value })}
-                      placeholder="الغرف"
-                      className="col-span-1 sm:col-span-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
-                    />
-                    <select
-                      value={apt.status ?? 'available'}
-                      onChange={(e) =>
-                        updateApartmentRow(idx, { status: e.target.value as ApartmentStatus })
-                      }
-                      className="col-span-1 sm:col-span-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
-                    >
-                      <option value="available">متاحة</option>
-                      <option value="reserved">محجوزة</option>
-                      <option value="sold">مباعة</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => removeApartmentRow(idx)}
-                      className="col-span-1 flex items-center justify-center rounded-xl text-rose-500 hover:bg-rose-500/10"
-                      title="حذف الشقة"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                          رمز المجموعة
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={apt.id}
+                          onChange={(e) => updateApartmentRow(idx, { id: e.target.value })}
+                          placeholder="apt1"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                          اسم الشقة
+                        </label>
+                        <input
+                          type="text"
+                          value={apt.label}
+                          onChange={(e) => updateApartmentRow(idx, { label: e.target.value })}
+                          placeholder="شقة 1"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                          مساحة الشقة (صافي)
+                        </label>
+                        <input
+                          type="text"
+                          value={apt.netArea ?? ''}
+                          onChange={(e) => updateApartmentRow(idx, { netArea: e.target.value })}
+                          placeholder="مثلاً: 100.9 م²"
+                          className="w-full rounded-xl border border-emerald-500/30 bg-white px-2.5 py-1.5 text-xs focus:border-emerald-500 dark:border-emerald-500/30 dark:bg-slate-950 dark:text-white"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10px] font-bold text-sky-700 dark:text-sky-400">
+                          المساحة مع الوجيبة
+                        </label>
+                        <input
+                          type="text"
+                          value={apt.areaWithWajiba ?? ''}
+                          onChange={(e) =>
+                            updateApartmentRow(idx, {
+                              areaWithWajiba: e.target.value,
+                              area: e.target.value,
+                            })
+                          }
+                          placeholder="مثلاً: 116 م²"
+                          className="w-full rounded-xl border border-sky-500/30 bg-white px-2.5 py-1.5 text-xs focus:border-sky-500 dark:border-sky-500/30 dark:bg-slate-950 dark:text-white"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                          وصف إضافي / غرف
+                        </label>
+                        <input
+                          type="text"
+                          value={apt.rooms ?? ''}
+                          onChange={(e) => updateApartmentRow(idx, { rooms: e.target.value })}
+                          placeholder="3 غرف وصالة"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2 flex items-end gap-1.5">
+                        <div className="flex-1">
+                          <label className="mb-1 block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                            الحالة
+                          </label>
+                          <select
+                            value={apt.status ?? 'available'}
+                            onChange={(e) =>
+                              updateApartmentRow(idx, { status: e.target.value as ApartmentStatus })
+                            }
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                          >
+                            <option value="available">متاحة</option>
+                            <option value="reserved">محجوزة</option>
+                            <option value="sold">مباعة</option>
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeApartmentRow(idx)}
+                          className="flex h-[30px] w-8 shrink-0 items-center justify-center rounded-xl text-rose-500 hover:bg-rose-500/10"
+                          title="حذف الشقة"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Per-Apartment Manual Floor Prices */}
+                    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5 dark:border-amber-400/20 dark:bg-amber-400/5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300">
+                          الأسعار حسب الطابق / الدور ({apt.floorPrices?.length ?? 0})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => addFloorPriceRow(idx)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-800 transition hover:bg-amber-500/25 dark:text-amber-200"
+                        >
+                          <Plus className="h-3 w-3" />
+                          <span>إضافة طابق وسعر</span>
+                        </button>
+                      </div>
+
+                      {apt.floorPrices && apt.floorPrices.length > 0 && (
+                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                          {apt.floorPrices.map((fp, pIdx) => (
+                            <div
+                              key={pIdx}
+                              className="flex items-center gap-1.5 rounded-xl border border-amber-500/20 bg-white/90 p-1.5 dark:border-white/10 dark:bg-slate-950/90"
+                            >
+                              <input
+                                type="text"
+                                value={fp.floor}
+                                onChange={(e) =>
+                                  updateFloorPriceRow(idx, pIdx, { floor: e.target.value })
+                                }
+                                placeholder="الطابق (مثلاً: الأول)"
+                                className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs outline-none focus:border-amber-500 dark:border-white/10 dark:text-white"
+                              />
+                              <input
+                                type="text"
+                                value={fp.price}
+                                onChange={(e) =>
+                                  updateFloorPriceRow(idx, pIdx, { price: e.target.value })
+                                }
+                                placeholder="السعر (42,000$)"
+                                className="min-w-0 w-28 rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs font-bold outline-none focus:border-amber-500 dark:border-white/10 dark:text-amber-300"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeFloorPriceRow(idx, pIdx)}
+                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/10"
+                                title="حذف السعر"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
