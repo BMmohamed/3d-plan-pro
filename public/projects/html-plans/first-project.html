@@ -69,14 +69,46 @@
     #brochure-panel.brochure-expanded {
       display: flex;
       position: fixed;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
+      left: 0;
+      top: 0;
+      bottom: 0;
       z-index: 45;
-      width: min(1020px, 92vw);
-      height: min(760px, 84vh);
-      border-radius: 1.75rem;
-      box-shadow: 0 30px 80px rgba(8, 2, 18, 0.72);
+      width: min(560px, 92vw);
+      height: 100vh;
+      border-radius: 0;
+      border-top: 0;
+      border-bottom: 0;
+      border-left: 0;
+      border-right: 1px solid rgba(200, 164, 94, 0.45);
+      box-shadow: 18px 0 60px rgba(8, 2, 18, 0.55);
+    }
+
+    @media (min-width: 1024px) {
+      #brochure-panel.brochure-expanded {
+        width: min(580px, 35vw);
+      }
+    }
+
+    #brochure-panel.brochure-expanded #brochure-stage {
+      flex: none;
+      height: 38vh;
+      min-height: 220px;
+    }
+
+    #brochure-panel.brochure-expanded .brochure-thumbs-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.55rem;
+      overflow-y: auto;
+      overflow-x: hidden;
+      flex: 1 1 0%;
+      align-content: start;
+    }
+
+    #brochure-panel.brochure-expanded .brochure-thumbs-row img {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
     }
 
     #brochure-panel.brochure-fullscreen {
@@ -1969,7 +2001,7 @@
     });
 
     document.getElementById('toggle-minimap-btn').addEventListener('click', () => {
-      if (brochureMode === 'compact') {
+      if (brochureMode === 'compact' || brochureMode === 'expanded') {
         setBrochureMode('closed');
       }
       const currentlyVisible = !minimapCard.classList.contains('hidden') && minimapCard.style.display !== 'none';
@@ -2104,15 +2136,16 @@
         brochureCompactHint.textContent = 'اضغط على الصورة للتوسيع · أو الأسهم للتنقل';
         brochureSlideImg.title = 'اضغط لتوسيع البروشور';
       } else if (nextMode === 'expanded') {
-        if (brochureHidMinimap) {
-          brochureHidMinimap = false;
-          updateMinimapVisibility();
+        if (minimapCard.style.display !== 'none' && !minimapCard.classList.contains('hidden')) {
+          brochureHidMinimap = true;
+          minimapCard.classList.add('hidden');
+          minimapCard.style.display = 'none';
         }
         brochurePanel.classList.add('brochure-expanded');
-        brochureBackdrop.classList.remove('hidden');
+        brochureBackdrop.classList.add('hidden');
         brochureExpandLabel.textContent = 'مصغّر';
         brochureFullscreenLabel.textContent = 'ملء الشاشة';
-        brochureCompactHint.textContent = 'اضغط على الشريط أدناه لاختيار أي صفحة مباشرة';
+        brochureCompactHint.textContent = 'اضغط على أي صفحة أدناه أو استكشف 3D يميناً';
         brochureSlideImg.title = 'اضغط لملء الشاشة';
       } else if (nextMode === 'fullscreen') {
         if (brochureHidMinimap) {

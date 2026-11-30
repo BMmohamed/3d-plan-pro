@@ -453,7 +453,7 @@ export function ThreeViewer({
   });
 
   const minimapVisible = useMemo(() => {
-    if (brochureMode === 'compact') return false;
+    if (brochureMode === 'compact' || brochureMode === 'expanded') return false;
     return minimapForced !== null
       ? minimapForced
       : camMode === 'tour360' || awaitingTourPlacement;
@@ -2489,23 +2489,16 @@ export function ThreeViewer({
         </div>
       )}
 
-      {/* Interactive Project Brochure Drawer / Expanded / Fullscreen */}
-      {brochureMode === 'expanded' && (
-        <div
-          className="fixed inset-0 z-40 bg-[#120920]/60 backdrop-blur-sm"
-          onClick={() => setBrochureMode('compact')}
-        />
-      )}
-
+      {/* Interactive Project Brochure Drawer (Compact / Left Split Expanded / Fullscreen) */}
       {brochureMode !== 'closed' && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
-          className={`flex flex-col overflow-hidden border border-[#c8a45e]/45 bg-[#1d1030]/96 text-[#f3eee6] shadow-2xl backdrop-blur-xl ${
+          className={`flex flex-col overflow-hidden border-[#c8a45e]/45 bg-[#1d1030]/96 text-[#f3eee6] shadow-2xl backdrop-blur-xl ${
             brochureMode === 'compact'
-              ? 'fixed left-4 top-20 z-30 max-h-[calc(100vh-13.5rem)] w-[min(400px,calc(100vw-2rem))] rounded-3xl sm:left-6 sm:top-24'
+              ? 'fixed left-4 top-20 z-30 max-h-[calc(100vh-13.5rem)] w-[min(400px,calc(100vw-2rem))] rounded-3xl border sm:left-6 sm:top-24'
               : brochureMode === 'expanded'
-              ? 'fixed left-1/2 top-1/2 z-50 h-[min(760px,84vh)] w-[min(1020px,92vw)] -translate-x-1/2 -translate-y-1/2 rounded-3xl'
+              ? 'fixed inset-y-0 left-0 z-40 h-screen w-[min(560px,92vw)] border-r shadow-[18px_0_60px_rgba(8,2,18,0.55)] lg:w-[min(580px,35vw)]'
               : 'fixed inset-0 z-50 h-screen w-screen bg-[#120920]/98'
           }`}
         >
@@ -2533,7 +2526,7 @@ export function ThreeViewer({
                 }
                 className="rounded-xl border border-[#c8a45e]/35 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-[#e6c684] transition hover:bg-[#c8a45e] hover:text-[#1d1030]"
               >
-                {brochureMode === 'expanded' ? 'مصغّر' : brochureMode === 'fullscreen' ? 'نافذة' : 'توسيع'}
+                {brochureMode === 'expanded' ? 'مصغّر' : brochureMode === 'fullscreen' ? 'جانبي' : 'توسيع'}
               </button>
               <button
                 type="button"
@@ -2590,7 +2583,11 @@ export function ThreeViewer({
           </div>
 
           {/* Slide Viewport */}
-          <div className="relative flex min-h-0 flex-1 items-center justify-center bg-[#130a22] p-3 sm:p-4">
+          <div
+            className={`relative flex items-center justify-center bg-[#130a22] p-3 sm:p-4 ${
+              brochureMode === 'expanded' ? 'h-[38vh] min-h-[220px] shrink-0' : 'min-h-0 flex-1'
+            }`}
+          >
             <img
               src={activeSlide.src}
               alt={activeSlide.title}
@@ -2653,8 +2650,34 @@ export function ThreeViewer({
             </div>
           </div>
 
-          {/* Thumbnails in Expanded / Fullscreen */}
-          {brochureMode !== 'compact' && (
+          {/* Thumbnails Grid in Left Expanded Panel OR Horizontal Strip in Fullscreen */}
+          {brochureMode === 'expanded' && (
+            <div className="grid flex-1 grid-cols-2 content-start gap-2.5 overflow-y-auto border-t border-[#c8a45e]/25 bg-[#25153c] p-3.5">
+              {BROCHURE_SLIDES.map((s, idx) => (
+                <button
+                  key={s.page}
+                  type="button"
+                  onClick={() => setBrochureIndex(idx)}
+                  className={`flex flex-col items-center gap-1 rounded-xl border p-1.5 text-center transition ${
+                    idx === brochureIndex
+                      ? 'border-[#c8a45e] bg-[#c8a45e]/20'
+                      : 'border-white/10 bg-[#1d1030]/75 hover:border-[#c8a45e]/60'
+                  }`}
+                >
+                  <img
+                    src={s.src}
+                    alt={s.short}
+                    className="pointer-events-none aspect-video w-full rounded-lg object-cover"
+                  />
+                  <span className="text-[11px] font-bold text-[#f3eee6]">
+                    {s.page}. {s.short}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {brochureMode === 'fullscreen' && (
             <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-[#c8a45e]/25 bg-[#25153c] px-4 py-2.5">
               {BROCHURE_SLIDES.map((s, idx) => (
                 <button
@@ -2670,7 +2693,7 @@ export function ThreeViewer({
                   <img
                     src={s.src}
                     alt={s.short}
-                    className="h-11 w-20 rounded-lg object-cover pointer-events-none"
+                    className="pointer-events-none h-11 w-20 rounded-lg object-cover"
                   />
                   <span className="text-[10px] font-bold text-[#f3eee6]">
                     {s.page}. {s.short}
