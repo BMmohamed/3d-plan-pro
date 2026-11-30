@@ -1,0 +1,91 @@
+# Architectural Materials Library
+newmtl wall_cream
+Kd 0.93 0.92 0.89
+Ka 0.25 0.25 0.25
+Ks 0.15 0.15 0.15
+Ns 32
+d 1.0
+
+newmtl wall_slate
+Kd 0.82 0.85 0.89
+Ka 0.22 0.24 0.26
+Ks 0.20 0.20 0.20
+Ns 40
+d 1.0
+
+newmtl floor_apt1
+Kd 0.76 0.86 0.92
+Ka 0.20 0.25 0.28
+Ks 0.25 0.25 0.25
+Ns 48
+d 1.0
+
+newmtl floor_apt1d
+Kd 0.71 0.88 0.82
+Ka 0.18 0.25 0.22
+Ks 0.25 0.25 0.25
+Ns 48
+d 1.0
+
+newmtl floor_apt2
+Kd 0.93 0.84 0.74
+Ka 0.25 0.22 0.18
+Ks 0.22 0.22 0.22
+Ns 40
+d 1.0
+
+newmtl floor_apt2d
+Kd 0.86 0.80 0.94
+Ka 0.22 0.20 0.26
+Ks 0.25 0.25 0.25
+Ns 44
+d 1.0
+
+newmtl floor_apt3
+Kd 0.80 0.90 0.78
+Ka 0.20 0.25 0.20
+Ks 0.22 0.22 0.22
+Ns 40
+d 1.0
+
+newmtl floor_apt4
+Kd 0.94 0.82 0.80
+Ka 0.25 0.20 0.20
+Ks 0.22 0.22 0.22
+Ns 40
+d 1.0
+
+newmtl furniture_oak
+Kd 0.62 0.47 0.34
+Ka 0.20 0.15 0.10
+Ks 0.20 0.18 0.15
+Ns 24
+d 1.0
+
+newmtl furniture_teal
+Kd 0.18 0.52 0.56
+Ka 0.10 0.20 0.22
+Ks 0.30 0.35 0.35
+Ns 55
+d 1.0
+
+newmtl core_concrete
+Kd 0.62 0.66 0.71
+Ka 0.22 0.24 0.26
+Ks 0.12 0.12 0.12
+Ns 20
+d 1.0
+
+newmtl glass_railing
+Kd 0.48 0.78 0.92
+Ka 0.15 0.30 0.38
+Ks 0.85 0.90 0.95
+Ns 120
+d 0.48
+
+newmtl pool_water
+Kd 0.14 0.68 0.86
+Ka 0.08 0.32 0.42
+Ks 0.90 0.95 1.00
+Ns 140
+d 0.78

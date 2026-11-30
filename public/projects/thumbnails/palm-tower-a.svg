@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="slab" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#e2e8f0" stop-opacity="0.92"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#0ea5e9" stroke-opacity="0.12" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="800" height="500" fill="#0f172a"/>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <rect width="800" height="500" fill="url(#grid)"/>
+
+  <!-- Isometric architectural 3D floor plan -->
+  <g transform="translate(400, 260)">
+    <!-- Base Shadow -->
+    <polygon points="0,-130 250,-10 0,115 -250,-10" fill="#020617" opacity="0.45" transform="translate(0, 28)"/>
+    <!-- Base Slab -->
+    <polygon points="0,-130 250,-10 0,115 -250,-10" fill="url(#slab)" stroke="#0ea5e9" stroke-width="2"/>
+    <polygon points="-250,-10 0,115 0,132 -250,7" fill="#94a3b8"/>
+    <polygon points="250,-10 0,115 0,132 250,7" fill="#64748b"/>
+
+    <!-- Wing 1 Volume -->
+    <polygon points="-185,-12 -45,-80 5,-56 -135,12" fill="#0ea5e9" opacity="0.28"/>
+    <polygon points="-185,-12 -185,-62 -45,-130 -45,-80" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+    <polygon points="-45,-130 5,-106 5,-56 -45,-80" fill="#cbd5e1" stroke="#94a3b8" stroke-width="1.5"/>
+    <polygon points="-185,-62 -45,-130 5,-106 -135,-38" fill="#ffffff" fill-opacity="0.72" stroke="#0ea5e9" stroke-width="2"/>
+
+    <!-- Wing 2 Volume -->
+    <polygon points="20,-55 170,18 95,55 -55,-18" fill="#10b981" opacity="0.3"/>
+    <polygon points="-55,-18 -55,-74 20,-110 20,-55" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5"/>
+    <polygon points="20,-110 170,-38 170,18 20,-55" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+    <polygon points="-55,-74 20,-110 170,-38 95,-2" fill="#ffffff" fill-opacity="0.78" stroke="#10b981" stroke-width="2"/>
+
+    <!-- Duplex Upper Accent Volume -->
+    <polygon points="-70,22 20,-22 105,20 15,64" fill="#0ea5e9" opacity="0.35"/>
+    <polygon points="-70,22 -70,-24 20,-68 20,-22" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
+    <polygon points="20,-68 105,-26 105,20 20,-22" fill="#0ea5e9" fill-opacity="0.82"/>
+    <polygon points="-70,-24 20,-68 105,-26 15,18" fill="#ffffff" fill-opacity="0.88" stroke="#0ea5e9" stroke-width="2"/>
+
+    <!-- Glass Balcony Accent -->
+    <polygon points="-150,24 -75,61 -75,38 -150,1" fill="#38bdf8" fill-opacity="0.45" stroke="#7dd3fc" stroke-width="1.5"/>
+  </g>
+
+  <!-- Corner architectural markers -->
+  <g stroke="#e2e8f0" stroke-opacity="0.35" stroke-width="1.5" fill="none">
+    <path d="M 28 52 L 28 28 L 52 28"/>
+    <path d="M 748 28 L 772 28 L 772 52"/>
+    <path d="M 28 448 L 28 472 L 52 472"/>
+    <path d="M 748 472 L 772 472 L 772 448"/>
+  </g>
+
+  <!-- Minimal top-left 3D badge -->
+  <rect x="34" y="34" width="96" height="32" rx="16" fill="#0f172a" fill-opacity="0.72" stroke="#0ea5e9" stroke-opacity="0.7"/>
+  <text x="82" y="55" text-anchor="middle" fill="#f8fafc" font-family="sans-serif" font-size="14" font-weight="700">3D PLAN</text>
+
+  <!-- Subtle bottom info pill -->
+  <text x="760" y="456" text-anchor="end" fill="#e2e8f0" fill-opacity="0.7" font-family="sans-serif" font-size="15">BLOCK A • 6 UNITS</text>
+</svg>

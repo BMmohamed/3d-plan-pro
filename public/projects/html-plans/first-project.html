@@ -1,0 +1,2442 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>سيتي سويد — عارض المخطط المعماري ثلاثي الأبعاد</title>
+
+  <!-- Cairo Google Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Local Compiled Tailwind CSS -->
+  <link rel="stylesheet" href="/vendor/first-project.css" />
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .glass-surface {
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+    }
+
+    .brochure-surface {
+      background: linear-gradient(155deg, rgba(29, 16, 48, 0.96), rgba(46, 27, 77, 0.95));
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(200, 164, 94, 0.45);
+      color: #f3eee6;
+    }
+
+    #brochure-panel {
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      transition: width 0.22s ease, height 0.22s ease, border-radius 0.22s ease;
+    }
+
+    #brochure-panel.brochure-compact {
+      display: flex;
+      position: fixed;
+      left: 1rem;
+      top: 5rem;
+      z-index: 30;
+      width: min(400px, calc(100vw - 2rem));
+      max-height: calc(100vh - 13.5rem);
+      border-radius: 1.5rem;
+      box-shadow: 0 24px 55px rgba(10, 4, 22, 0.55);
+    }
+
+    @media (min-width: 640px) {
+      #brochure-panel.brochure-compact {
+        left: 1.5rem;
+        top: 6rem;
+      }
+    }
+
+    #brochure-panel.brochure-expanded {
+      display: flex;
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 45;
+      width: min(1020px, 92vw);
+      height: min(760px, 84vh);
+      border-radius: 1.75rem;
+      box-shadow: 0 30px 80px rgba(8, 2, 18, 0.72);
+    }
+
+    #brochure-panel.brochure-fullscreen {
+      display: flex;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      border-width: 0;
+      background: rgba(18, 9, 32, 0.98);
+    }
+
+    #brochure-panel.brochure-fullscreen.brochure-embedded #brochure-header {
+      padding-top: 4.5rem;
+    }
+
+    @media (min-width: 640px) {
+      #brochure-panel.brochure-fullscreen.brochure-embedded #brochure-header {
+        padding-top: 5rem;
+      }
+    }
+
+    #brochure-panel.brochure-compact .brochure-thumbs-row {
+      display: none;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .room-pin {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .room-pin:hover {
+      transform: translate(-50%, -104%) scale(1.04);
+      z-index: 60 !important;
+    }
+
+    input[type='range'].sun-slider {
+      accent-color: #0284c7;
+    }
+  </style>
+</head>
+<body class="bg-sky-50 text-slate-900">
+  <!-- 3D WebGL Viewport -->
+  <div id="canvas-host" class="fixed inset-0 h-full w-full cursor-grab active:cursor-grabbing"></div>
+
+  <!-- Projected 3D Room Cards Layer (Only active when an apartment is selected) -->
+  <div id="room-labels-layer" class="pointer-events-none fixed inset-0 z-10 overflow-hidden"></div>
+
+  <!-- Top Bar: Standalone Title + Sun Angle Slider -->
+  <div id="top-bar" class="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-3 p-4 sm:p-5">
+    <div id="standalone-title" class="pointer-events-auto hidden items-center gap-3 rounded-2xl border border-[#c8a45e]/45 bg-[#1d1030]/90 px-4 py-2.5 text-[#f3eee6] shadow-xl backdrop-blur-xl">
+      <div class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-[#c8a45e]/45 bg-[#1d1030] p-0.5 shadow">
+        <img src="/brand/pro-logo.png" alt="PRO عقارات" class="h-full w-full object-contain" />
+      </div>
+      <div>
+        <h1 class="text-sm font-extrabold leading-tight text-[#f3eee6]">سيتي سويد — الكتلة الثانية (C + D)</h1>
+        <p class="text-[11px] text-[#c3b9d3]">مخطط معماري ثلاثي الأبعاد · PRO عقارات</p>
+      </div>
+    </div>
+
+    <!-- Sun Angle Slider Pill (15° - 165°) -->
+    <div id="sun-control-pill" class="pointer-events-auto mr-auto flex items-center gap-2.5 rounded-2xl px-3.5 py-2 shadow-lg shadow-sky-900/10 glass-surface">
+      <span class="text-amber-500 text-base leading-none" title="زاوية الشمس">☀️</span>
+      <div class="flex flex-col">
+        <div class="flex items-center justify-between gap-3 text-[11px] font-bold text-slate-700">
+          <span>زاوية الشمس</span>
+          <span id="sun-angle-value" class="font-mono text-sky-700">60°</span>
+        </div>
+        <input
+          id="sun-angle-slider"
+          type="range"
+          min="15"
+          max="165"
+          step="1"
+          value="60"
+          class="sun-slider h-1.5 w-28 sm:w-36 cursor-pointer rounded-lg bg-sky-200"
+        />
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Side Stack: Apartment Summary Card + 360° Tour Helper -->
+  <div class="pointer-events-none fixed right-4 top-20 z-20 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:right-6 sm:top-24">
+    <!-- Apartment Info Card (visible when a specific apartment is selected) -->
+    <div id="apt-info-card" class="pointer-events-auto hidden rounded-2xl p-4 shadow-xl shadow-sky-900/10 glass-surface" style="display: none;">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span id="apt-info-code" class="font-mono text-[11px] font-bold uppercase text-sky-600">apt1</span>
+          <h2 id="apt-info-name" class="text-base font-extrabold text-slate-900">شقة 1</h2>
+          <p id="apt-info-subtitle" class="text-[11px] text-slate-500"></p>
+        </div>
+        <span id="apt-info-rooms-count" class="rounded-xl bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-700">0 غرف</span>
+      </div>
+
+      <div class="mt-3 grid grid-cols-2 gap-2 text-xs">
+        <div class="rounded-xl bg-sky-500/10 px-3 py-2 border border-sky-500/20">
+          <div class="text-[10px] font-semibold text-slate-500">المساحة القائمة</div>
+          <div id="apt-info-gross" class="mt-0.5 text-sm font-extrabold text-slate-900">— م²</div>
+        </div>
+        <div class="rounded-xl bg-emerald-500/10 px-3 py-2 border border-emerald-500/20">
+          <div class="text-[10px] font-semibold text-slate-500">صافي الغرف</div>
+          <div id="apt-info-net" class="mt-0.5 text-sm font-extrabold text-emerald-700">— م²</div>
+        </div>
+      </div>
+
+      <div class="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
+        <button id="toggle-labels-btn" class="flex-1 rounded-xl bg-slate-900/5 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-sky-600 hover:text-white">
+          إخفاء بطاقات الغرف
+        </button>
+        <button id="enter-apt-tour-btn" class="rounded-xl bg-sky-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-sky-700">
+          جولة 360°
+        </button>
+      </div>
+    </div>
+
+    <!-- 360° Interior Tour Helper Pill + Touch Step Pad -->
+    <div id="tour-hud" class="pointer-events-auto hidden rounded-2xl p-3.5 shadow-xl shadow-sky-900/10 glass-surface" style="display: none;">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-extrabold text-sky-700">جولة داخلية 360°</span>
+        <span class="rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700">ارتفاع 1.70 م</span>
+      </div>
+
+      <!-- مؤشر الشقة والغرفة الحالية أثناء التجول -->
+      <div id="tour-location-box" class="mt-2 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3 py-2">
+        <div class="text-[10px] font-semibold text-slate-500">موقعك الحالي</div>
+        <div id="tour-current-unit" class="text-xs font-extrabold text-sky-800">جاري التحديد...</div>
+      </div>
+
+      <p class="mt-2 text-[11px] leading-relaxed text-slate-600">
+        اسحب بهدوء للالتفاف 360°، واستخدم الأسهم أو الخريطة المصغرة للتنقل داخل الغرف.
+      </p>
+
+      <div class="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
+        <span class="text-[11px] font-bold text-slate-700">تصادم الجدران</span>
+        <button id="toggle-collision-btn" type="button" class="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white transition hover:bg-emerald-700">
+          مفعّل
+        </button>
+      </div>
+
+      <div class="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+        <div></div>
+        <button data-move="forward" class="tour-step-btn rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white">أمام</button>
+        <div></div>
+        <button data-move="right" class="tour-step-btn rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white">يمين</button>
+        <button data-move="backward" class="tour-step-btn rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white">خلف</button>
+        <button data-move="left" class="tour-step-btn rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white">يسار</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- شريط إرشادي عند الضغط على "جولة داخلية 360°" لتحديد نقطة البداية بالماوس -->
+  <div id="tour-pick-banner" class="pointer-events-none fixed inset-x-0 top-16 z-30 hidden justify-center px-4 sm:top-20" style="display: none;">
+    <div class="pointer-events-auto flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-sky-400/60 bg-white/95 px-4 py-2.5 shadow-2xl shadow-sky-900/15 backdrop-blur-xl">
+      <span class="flex h-2.5 w-2.5 rounded-full bg-sky-500 animate-ping"></span>
+      <span class="text-xs font-extrabold text-slate-900">
+        انقر بالماوس على أي نقطة أو زاوية في المخطط (أو على الخريطة) لبدء جولة 360° من هناك
+      </span>
+      <button id="cancel-pick-btn" type="button" class="rounded-xl bg-slate-900/10 px-3 py-1 text-[11px] font-bold text-slate-700 hover:bg-rose-500/15 hover:text-rose-700">
+        إلغاء
+      </button>
+    </div>
+  </div>
+
+  <!-- 2D Minimap Card (PDF Original Plan Background) -->
+  <div id="minimap-card" class="pointer-events-auto fixed left-4 top-20 z-20 hidden w-64 rounded-2xl p-3 shadow-2xl shadow-sky-900/10 glass-surface transition-all sm:left-6 sm:top-24 sm:w-72" style="display: none;">
+    <div class="mb-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5">
+        <span class="h-2 w-2 rounded-full bg-sky-500 animate-pulse"></span>
+        <span class="text-xs font-extrabold text-slate-800">المخطط المصغر 2D</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span id="minimap-unit-label" class="rounded-lg bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700">الكل</span>
+        <button id="expand-minimap-btn" type="button" title="تكبير/تصغير الخريطة" class="rounded-lg bg-slate-900/5 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-sky-600 hover:text-white">
+          تكبير
+        </button>
+      </div>
+    </div>
+
+    <div class="relative overflow-hidden rounded-xl border border-slate-300 bg-white">
+      <canvas id="minimap-canvas" width="268" height="240" class="block h-auto w-full cursor-crosshair"></canvas>
+    </div>
+
+    <p class="mt-2 text-center text-[10px] font-medium text-slate-600">
+      اضغط على أي غرفة أو زاوية في المخطط للانتقال إليها فوراً
+    </p>
+  </div>
+
+  <!-- Bottom Floating Customer Dock: Apartment Isolation + Camera Mode Controls -->
+  <div class="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2.5 p-3 sm:p-5">
+    <!-- Apartment Isolation Buttons -->
+    <div id="apartments-bar" class="pointer-events-auto no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl p-1.5 shadow-2xl shadow-sky-900/15 glass-surface">
+      <button data-apt="all" class="apt-btn shrink-0 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-sky-600/25 transition">
+        الكل
+      </button>
+      <button data-apt="apt1" class="apt-btn shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        شقة 1 <span class="mr-1 font-mono text-[10px] opacity-75">apt1</span>
+      </button>
+      <button data-apt="apt1d" class="apt-btn shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        شقة 1D <span class="mr-1 font-mono text-[10px] opacity-75">apt1d</span>
+      </button>
+      <button data-apt="apt2" class="apt-btn shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        شقة 2 <span class="mr-1 font-mono text-[10px] opacity-75">apt2</span>
+      </button>
+      <button data-apt="apt2d" class="apt-btn shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        شقة 2D <span class="mr-1 font-mono text-[10px] opacity-75">apt2d</span>
+      </button>
+      <button data-apt="apt3" class="apt-btn shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        شقة 3 <span class="mr-1 font-mono text-[10px] opacity-75">apt3</span>
+      </button>
+      <button data-apt="apt4" class="apt-btn shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        شقة 4 <span class="mr-1 font-mono text-[10px] opacity-75">apt4</span>
+      </button>
+      <button data-apt="core" class="apt-btn shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        النواة والدرج <span class="mr-1 font-mono text-[10px] opacity-75">core</span>
+      </button>
+    </div>
+
+    <!-- Customer Camera Controls Bar -->
+    <div id="camera-bar" class="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl p-1.5 shadow-2xl shadow-sky-900/15 glass-surface">
+      <button data-cam="perspective" class="cam-btn flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-sky-600/25 transition">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
+        </svg>
+        <span>منظور 3D</span>
+      </button>
+
+      <button data-cam="top90" class="cam-btn flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
+        </svg>
+        <span>علوي 90°</span>
+      </button>
+
+      <button data-cam="tour360" class="cam-btn flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
+        </svg>
+        <span>جولة داخلية 360°</span>
+      </button>
+
+      <div class="mx-0.5 h-5 w-px bg-slate-300/80"></div>
+
+      <button id="toggle-autorotate-btn" title="تدوير الكاميرا تلقائياً ببطء في وضع 3D" class="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+        </svg>
+        <span>دوران تلقائي</span>
+      </button>
+
+      <button id="toggle-click-select-btn" title="تفعيل/تعطيل اختيار الشقة والتقريب إليها بالنقر مباشرة في 3D" class="flex items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-2 text-xs font-bold text-white shadow-md shadow-sky-600/25 transition">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.042 21.672L13.684 16.6m0 0l-2.51 2.225.569-9.47 5.227 7.917-3.286-.672zm-7.518-.267A8.25 8.25 0 1120.25 10.5M8.288 14.212A5.25 5.25 0 1117.25 10.5" />
+        </svg>
+        <span>تحديد بالنقر</span>
+      </button>
+
+      <button id="toggle-roof-btn" title="إظهار أو إخفاء الأسقف في المنظور ثلاثي الأبعاد" class="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        <svg class="h-4 w-4 text-sky-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12l8.954-8.955a1.126 1.126 0 011.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" />
+        </svg>
+        <span id="toggle-roof-label">إظهار الأسقف</span>
+      </button>
+
+      <button id="toggle-minimap-btn" title="إظهار/إخفاء الخريطة المصغرة 2D" class="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-sky-500/10">
+        <svg class="h-4 w-4 text-sky-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 00-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z" />
+        </svg>
+        <span class="hidden sm:inline">خريطة 2D</span>
+      </button>
+
+      <div class="mx-0.5 h-5 w-px bg-slate-300/80"></div>
+
+      <button id="brochure-toggle-btn" title="إظهار أو إخفاء بروشور مشروع سيتي سويد" class="flex items-center gap-1.5 rounded-xl border border-[#c8a45e]/45 bg-[#1d1030] px-3 py-2 text-xs font-bold text-[#f3eee6] shadow-md transition hover:bg-[#2a1945]">
+        <svg class="h-4 w-4 text-[#c8a45e]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
+        </svg>
+        <span>البروشور</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Interactive Project Brochure Backdrop + Drawer / Expanded / Fullscreen Panel -->
+  <div id="brochure-backdrop" class="fixed inset-0 z-40 hidden bg-[#120920]/60 backdrop-blur-sm transition-opacity"></div>
+
+  <div id="brochure-panel" class="brochure-surface" role="dialog" aria-label="بروشور مشروع سيتي سويد">
+    <!-- Brochure Header -->
+    <div id="brochure-header" class="flex flex-wrap items-center justify-between gap-2 border-b border-[#c8a45e]/25 bg-[#1d1030]/80 px-3.5 py-2.5 sm:px-5">
+      <div class="flex min-w-0 items-center gap-2.5">
+        <img src="/brand/pro-logo.png" alt="PRO عقارات" class="h-8 w-8 shrink-0 rounded-xl border border-[#c8a45e]/45 bg-[#1d1030] object-contain p-0.5" />
+        <div class="min-w-0">
+          <h3 id="brochure-slide-title" class="truncate text-xs font-extrabold text-[#f3eee6] sm:text-sm">
+            الغلاف — مشروع سيتي سويد
+          </h3>
+          <p id="brochure-slide-meta" class="text-[10px] text-[#c3b9d3] sm:text-[11px]">
+            صفحة 1 من 11 · بروشور سيتي سويد
+          </p>
+        </div>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-1.5">
+        <button id="brochure-expand-btn" type="button" title="توسيع أو تصغير نافذة البروشور" class="flex items-center gap-1 rounded-xl border border-[#c8a45e]/35 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-[#e6c684] transition hover:bg-[#c8a45e] hover:text-[#1d1030]">
+          <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+          </svg>
+          <span id="brochure-expand-label">توسيع</span>
+        </button>
+
+        <button id="brochure-fullscreen-btn" type="button" title="ملء الشاشة" class="flex items-center gap-1 rounded-xl border border-[#c8a45e]/35 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-[#e6c684] transition hover:bg-[#c8a45e] hover:text-[#1d1030]">
+          <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 3.75H6A2.25 2.25 0 003.75 6v1.5M16.5 3.75H18A2.25 2.25 0 0120.25 6v1.5m0 9V18A2.25 2.25 0 0118 20.25h-1.5m-9 0H6A2.25 2.25 0 013.75 18v-1.5" />
+          </svg>
+          <span id="brochure-fullscreen-label">ملء الشاشة</span>
+        </button>
+
+        <a href="/projects/brochures/city-sweed.pdf" download="سيتي-سويد-البروشور.pdf" title="تحميل البروشور PDF" class="hidden sm:flex items-center gap-1 rounded-xl border border-[#c8a45e]/35 bg-[#c8a45e]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#e6c684] transition hover:bg-[#c8a45e] hover:text-[#1d1030]">
+          <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+          </svg>
+          <span>PDF</span>
+        </a>
+
+        <button id="brochure-close-btn" type="button" title="إخفاء البروشور" class="flex h-7 w-7 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-xs font-bold text-[#f3eee6] transition hover:bg-rose-500/25 hover:text-rose-200">
+          ✕
+        </button>
+      </div>
+    </div>
+
+    <!-- Quick Section Jump Pills -->
+    <div id="brochure-chapters" class="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[#c8a45e]/20 bg-[#25153c]/80 px-3.5 py-2">
+      <button type="button" data-slide="0" class="brochure-jump-btn shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition">الغلاف</button>
+      <button type="button" data-slide="1" class="brochure-jump-btn shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition">الموقع</button>
+      <button type="button" data-slide="2" class="brochure-jump-btn shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition">المواصفات</button>
+      <button type="button" data-slide="4" class="brochure-jump-btn shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition">مخطط C+D</button>
+      <button type="button" data-slide="5" class="brochure-jump-btn shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition">الأسعار</button>
+      <button type="button" data-slide="10" class="brochure-jump-btn shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition">التواصل</button>
+    </div>
+
+    <!-- Main Slide Stage -->
+    <div id="brochure-stage" class="relative flex min-h-0 flex-1 items-center justify-center bg-[#130a22] p-2.5 sm:p-4">
+      <img
+        id="brochure-slide-img"
+        src="/projects/brochures/city-sweed/page-01.png"
+        alt="صفحة من بروشور مشروع سيتي سويد"
+        class="max-h-full max-w-full cursor-pointer rounded-xl border border-[#c8a45e]/25 object-contain shadow-2xl"
+      />
+
+      <button id="brochure-prev-btn" type="button" aria-label="الصفحة السابقة" class="absolute right-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl border border-[#c8a45e]/45 bg-[#1d1030]/85 text-sm font-bold text-[#e6c684] shadow-lg transition hover:bg-[#c8a45e] hover:text-[#1d1030] disabled:opacity-30 sm:right-4 sm:h-10 sm:w-10">
+        ›
+      </button>
+
+      <button id="brochure-next-btn" type="button" aria-label="الصفحة التالية" class="absolute left-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl border border-[#c8a45e]/45 bg-[#1d1030]/85 text-sm font-bold text-[#e6c684] shadow-lg transition hover:bg-[#c8a45e] hover:text-[#1d1030] disabled:opacity-30 sm:left-4 sm:h-10 sm:w-10">
+        ‹
+      </button>
+    </div>
+
+    <!-- Compact Footer Controls -->
+    <div class="flex shrink-0 items-center justify-between gap-2 border-t border-[#c8a45e]/20 bg-[#1d1030]/90 px-3.5 py-2 text-[11px]">
+      <span id="brochure-compact-hint" class="text-[#c3b9d3]">اضغط على الصورة للتوسيع · أو الأسهم للتنقل</span>
+      <div class="flex items-center gap-2 font-bold">
+        <button id="brochure-prev-text-btn" type="button" class="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[#f3eee6] transition hover:border-[#c8a45e]/60">السابق</button>
+        <span id="brochure-counter-pill" class="font-mono text-[#e6c684]">1 / 11</span>
+        <button id="brochure-next-text-btn" type="button" class="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[#f3eee6] transition hover:border-[#c8a45e]/60">التالي</button>
+      </div>
+    </div>
+
+    <!-- Thumbnail Strip (visible in Expanded and Fullscreen modes) -->
+    <div id="brochure-thumbs-row" class="brochure-thumbs-row no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto border-t border-[#c8a45e]/25 bg-[#25153c] px-4 py-2.5"></div>
+  </div>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay" class="fixed inset-0 z-40 flex items-center justify-center bg-sky-50/90 backdrop-blur-md transition-opacity duration-300">
+    <div class="glass-surface w-80 rounded-3xl p-6 text-center shadow-2xl">
+      <div class="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-4 border-sky-500/20 border-t-sky-600"></div>
+      <h2 class="text-base font-extrabold text-slate-900">جاري تحميل المجسم المعماري 3D</h2>
+      <p id="loading-status" class="mt-1 text-xs text-slate-500">تهيئة الإضاءة النهارية وتحميل الخامات...</p>
+      <div class="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+        <div id="progress-bar" class="h-full w-1/5 rounded-full bg-sky-600 transition-all duration-300"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Error Overlay -->
+  <div id="error-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/75 p-6 backdrop-blur-md" style="display: none;">
+    <div class="glass-surface max-w-md rounded-3xl p-6 text-center shadow-2xl">
+      <h2 class="text-lg font-extrabold text-rose-600">تعذر تحميل النموذج ثلاثي الأبعاد</h2>
+      <p id="error-text" class="mt-2 text-xs leading-relaxed text-slate-600"></p>
+      <button onclick="window.location.reload()" class="mt-5 rounded-xl bg-sky-600 px-5 py-2.5 text-xs font-bold text-white shadow hover:bg-sky-700">
+        إعادة المحاولة
+      </button>
+    </div>
+  </div>
+
+  <!-- Non-module Global Error Guard -->
+  <script>
+    window.__viewerReady = false;
+    window.__showViewerError = function (message) {
+      var loading = document.getElementById('loading-overlay');
+      var errBox = document.getElementById('error-overlay');
+      var errText = document.getElementById('error-text');
+      if (loading) {
+        loading.classList.add('hidden');
+        loading.style.display = 'none';
+      }
+      if (errBox) {
+        errBox.classList.remove('hidden');
+        errBox.classList.add('flex');
+        errBox.style.display = 'flex';
+      }
+      if (errText && message) {
+        errText.textContent = message;
+      }
+    };
+
+    window.addEventListener('error', function (e) {
+      if (!window.__viewerReady) {
+        window.__showViewerError(e.message || 'حدث خطأ أثناء تشغيل مكتبات العرض ثلاثي الأبعاد.');
+      }
+    });
+
+    window.addEventListener('unhandledrejection', function (e) {
+      if (!window.__viewerReady) {
+        var reason = e.reason && e.reason.message ? e.reason.message : String(e.reason || 'فشل تحميل الموارد.');
+        window.__showViewerError(reason);
+      }
+    });
+
+    setTimeout(function () {
+      if (!window.__viewerStarted) {
+        window.__showViewerError('تعذر بدء محرك Three.js المحلي (/vendor/three/). يرجى التحقق من ملفات المشروع وإعادة تحميل الصفحة.');
+      }
+    }, 10000);
+  </script>
+
+  <script type="module">
+    import * as THREE from '/vendor/three/three.module.min.js';
+    import { OrbitControls } from '/vendor/three/OrbitControls.js';
+    import { OBJLoader } from '/vendor/three/OBJLoader.js';
+    import { MTLLoader } from '/vendor/three/MTLLoader.js';
+
+    window.__viewerStarted = true;
+
+    // =========================================================================
+    // بيانات المساحة القائمة اليدوية للشقق (يمكن تعديلها مباشرة أو عبر projects.json)
+    // =========================================================================
+    const APARTMENT_INFO = {
+      apt1:  { name: 'شقة 1',  grossArea: 118, description: '3 غرف نوم + مطبخ + دورة مياه + شرفتان' },
+      apt1d: { name: 'شقة 1D', grossArea: 145, description: '3 غرف نوم + مطبخ + حمامان + 3 شرفات' },
+      apt2:  { name: 'شقة 2',  grossArea: 152, description: '4 غرف نوم + مطبخ + حمامان + شرفتان' },
+      apt2d: { name: 'شقة 2D', grossArea: 188, description: '5 غرف نوم + مطبخ + حمامان + 4 شرفات' },
+      apt3:  { name: 'شقة 3',  grossArea: 144, description: '4 غرف نوم + مطبخ + حمامان + شرفتان' },
+      apt4:  { name: 'شقة 4',  grossArea: 155, description: '4 غرف نوم + مطبخ + حمامان + 3 شرفات' },
+    };
+
+    // ألوان هادئة وناعمة لتوحيد الأرضيات في وضع "الكل" (all) لتوضيح حدود الشقق دون فقعان
+    const APT_FLOOR_ZONE_COLORS = {
+      apt1:  '#93c5fd', // أزرق سماوي هادئ
+      apt1d: '#b4b8e8', // نيلي باستيل هادئ
+      apt2:  '#f2be9b', // مشمشي دافئ هادئ
+      apt2d: '#e7b4cc', // وردي ناعم هادئ
+      apt3:  '#9ed6bd', // أخضر نعناعي هادئ
+      apt4:  '#9cd5d1', // فيروزي هادئ
+    };
+
+    const CONCRETE_GRAY_HEX = 0x9ca3af; // رمادي بيتون صافي بدون أي صبغة صفراء
+    const EYE_HEIGHT = 1.70;
+    const WALK_SPEED = 2.1; // سرعة مشي هادئة ومريحة داخل الغرف (م/ث)
+    const COLLISION_RADIUS = 0.40; // هامش التصادم مع الجدران للوقوف في زوايا الغرف دون اختراقها
+    const PERSPECTIVE_FOV = 50; // عدسة أوسع لمنح إحساس إضافي بوساعية المكان
+    const TOUR_FOV = 78; // عدسة معمارية واسعة 78° للجولة الداخلية 360°
+    const OBJ_URL = '/projects/models/first_project.obj';
+    const MTL_URL = '/projects/models/first_project.mtl';
+    const RESOURCE_PATH = '/projects/models/';
+
+    // قواعد العزل والربط مع الجدران المشتركة
+    const UNIT_META = {
+      all: { label: 'كامل المخطط', exactOrPrefix: [], shared: [] },
+      apt1: {
+        label: 'شقة 1',
+        exactOrPrefix: ['apt1', 'apt_bathroom', 'apt_kitchen'],
+        shared: ['shared_apt1_apt2', 'shared_apt1_apt3', 'shared_apt1_core_c'],
+      },
+      apt1d: {
+        label: 'شقة 1D',
+        exactOrPrefix: ['apt1d', 'group3'],
+        shared: ['shared_apt2_apt1d', 'shared_apt1d_core_d', 'shared_apt1d_core_c', 'shared_apt4_apt1d'],
+      },
+      apt2: {
+        label: 'شقة 2',
+        exactOrPrefix: ['apt2'],
+        shared: ['shared_apt1_apt2', 'shared_apt2_apt1d', 'shared_apt2_core_c'],
+      },
+      apt2d: {
+        label: 'شقة 2D',
+        exactOrPrefix: ['apt2d'],
+        shared: ['shared_apt2d_core_d', 'shared_apt2d_apt4'],
+      },
+      apt3: {
+        label: 'شقة 3',
+        exactOrPrefix: ['apt3'],
+        shared: ['shared_apt1_apt3', 'shared_apt3_apt4', 'shared_apt3_core_c'],
+      },
+      apt4: {
+        label: 'شقة 4',
+        exactOrPrefix: ['apt4'],
+        shared: ['shared_apt3_apt4', 'shared_apt2d_apt4', 'shared_apt4_apt1d', 'shared_apt4_core_c'],
+      },
+      core: {
+        label: 'النواة والدرج',
+        exactOrPrefix: [],
+        shared: [],
+      },
+    };
+
+    function meshMatchesFilter(meshName, filterKey) {
+      if (filterKey === 'all') return true;
+      const tokens = (meshName || '').toLowerCase().split(/\s+/).filter(Boolean);
+      if (filterKey === 'core') {
+        return tokens.some(
+          (tok) => tok.includes('core') || /^(stair_body|flight|landing|handrail)/.test(tok)
+        );
+      }
+      const rule = UNIT_META[filterKey];
+      if (!rule) return true;
+      return tokens.some((tok) => {
+        for (const p of rule.exactOrPrefix) {
+          if (tok === p || tok.startsWith(p + '_')) return true;
+        }
+        for (const s of rule.shared) {
+          if (
+            tok === s ||
+            tok.startsWith(s + '_') ||
+            (tok.startsWith(s) && /^\d*$/.test(tok.slice(s.length)))
+          ) {
+            return true;
+          }
+        }
+        return false;
+      });
+    }
+
+    // مزامنة المساحة القائمة إن تم تعديلها من /admin داخل projects.json
+    async function syncApartmentInfoFromManifest() {
+      try {
+        const res = await fetch('/projects/projects.json?v=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        const manifest = await res.json();
+        const proj = (manifest.projects || []).find((p) => p.id === 'first-project');
+        if (!proj || !Array.isArray(proj.apartments)) return;
+        for (const unit of proj.apartments) {
+          const key = (unit.id || '').toLowerCase();
+          if (!APARTMENT_INFO[key]) continue;
+          if (unit.label) APARTMENT_INFO[key].name = unit.label;
+          if (unit.rooms) APARTMENT_INFO[key].description = unit.rooms;
+          if (unit.area) {
+            const parsed = parseFloat(String(unit.area).replace(/[^\d.]/g, ''));
+            if (!Number.isNaN(parsed) && parsed > 0) {
+              APARTMENT_INFO[key].grossArea = parsed;
+            }
+          }
+        }
+      } catch {
+        // Keep defaults in APARTMENT_INFO cleanly
+      }
+    }
+
+    // ترجمة واكتشاف الغرف والأرضيات تلقائياً من تاغز OBJ
+    const ROOM_PATTERN = /^(apt\d*d?)_((?:room|kitchen|bath(?:room)?|wc|corridor|balcon(?:y|ies)?|balocn(?:y|ies)?|salon|living)\d*)$/i;
+
+    function translateRoomName(rawSuffix) {
+      const s = rawSuffix.toLowerCase();
+      const numMatch = s.match(/(\d+)$/);
+      const num = numMatch ? Number(numMatch[1]) : null;
+      const idxText = num ? ` ${num + (s.startsWith('bal') ? 1 : 0)}` : (s.startsWith('bal') ? ' 1' : '');
+
+      if (s.startsWith('room')) return `غرفة ${num ?? 1}`;
+      if (s.startsWith('kitchen')) return 'مطبخ';
+      if (s.startsWith('bathroom') || s.startsWith('bath')) return 'حمام';
+      if (s.startsWith('wc')) return 'دورة مياه';
+      if (s.startsWith('corridor')) return 'صالة وممر';
+      if (s.startsWith('balcon') || s.startsWith('balocn')) return `بلكون${idxText}`;
+      if (s.startsWith('salon')) return 'صالون';
+      if (s.startsWith('living')) return 'معيشة';
+      return rawSuffix;
+    }
+
+    function detectRoomFloorInfo(meshName) {
+      const tokens = (meshName || '').split(/\s+/).filter(Boolean);
+      for (const tok of tokens) {
+        const lower = tok.toLowerCase();
+        // معالجة خاصة لغرفتين في apt1 وردتا بدون رقم 1 في ملف OBJ
+        if (lower === 'apt_bathroom') {
+          return { aptId: 'apt1', rawSuffix: 'bathroom', arabicName: 'حمام' };
+        }
+        if (lower === 'apt_kitchen') {
+          return { aptId: 'apt1', rawSuffix: 'kitchen', arabicName: 'مطبخ' };
+        }
+        const m = tok.match(ROOM_PATTERN);
+        if (m) {
+          const aptId = m[1].toLowerCase();
+          const rawSuffix = m[2];
+          if (APARTMENT_INFO[aptId]) {
+            return {
+              aptId,
+              rawSuffix,
+              arabicName: translateRoomName(rawSuffix),
+            };
+          }
+        }
+      }
+      return null;
+    }
+
+    function findFloorInteriorAnchor(mesh, boxCenter) {
+      const downRay = new THREE.Raycaster(
+        new THREE.Vector3(boxCenter.x, 2.0, boxCenter.z),
+        new THREE.Vector3(0, -1, 0)
+      );
+      if (downRay.intersectObject(mesh, false).length > 0) {
+        return new THREE.Vector3(boxCenter.x, 0.35, boxCenter.z);
+      }
+      // في الممرات على شكل حرف L نختار مركز ثقل أكبر مثلث داخل الأرضية
+      const pos = mesh.geometry?.attributes?.position;
+      if (!pos) return new THREE.Vector3(boxCenter.x, 0.35, boxCenter.z);
+      mesh.updateMatrixWorld(true);
+      const v1 = new THREE.Vector3();
+      const v2 = new THREE.Vector3();
+      const v3 = new THREE.Vector3();
+      let bestArea = -1;
+      const bestPt = new THREE.Vector3(boxCenter.x, 0.35, boxCenter.z);
+      for (let i = 0; i + 2 < pos.count; i += 3) {
+        v1.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        v2.fromBufferAttribute(pos, i + 1).applyMatrix4(mesh.matrixWorld);
+        v3.fromBufferAttribute(pos, i + 2).applyMatrix4(mesh.matrixWorld);
+        const area = 0.5 * Math.abs((v2.x - v1.x) * (v3.z - v1.z) - (v3.x - v1.x) * (v2.z - v1.z));
+        if (area > bestArea) {
+          bestArea = area;
+          bestPt.set((v1.x + v2.x + v3.x) / 3, 0.35, (v1.z + v2.z + v3.z) / 3);
+        }
+      }
+      return bestPt;
+    }
+
+    function computeFloorSurfaceArea(mesh) {
+      const pos = mesh.geometry?.attributes?.position;
+      if (!pos) return 0;
+      const v1 = new THREE.Vector3();
+      const v2 = new THREE.Vector3();
+      const v3 = new THREE.Vector3();
+      let sum = 0;
+      mesh.updateMatrixWorld(true);
+      for (let i = 0; i + 2 < pos.count; i += 3) {
+        v1.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        v2.fromBufferAttribute(pos, i + 1).applyMatrix4(mesh.matrixWorld);
+        v3.fromBufferAttribute(pos, i + 2).applyMatrix4(mesh.matrixWorld);
+        // مساحة الإسقاط الأفقي للمثلث (م²)
+        sum += 0.5 * Math.abs((v2.x - v1.x) * (v3.z - v1.z) - (v3.x - v1.x) * (v2.z - v1.z));
+      }
+      return sum;
+    }
+
+    const loadingOverlay = document.getElementById('loading-overlay');
+    const loadingStatus = document.getElementById('loading-status');
+    const progressBar = document.getElementById('progress-bar');
+
+    function hideLoading() {
+      window.__viewerReady = true;
+      if (loadingOverlay) {
+        loadingOverlay.classList.add('opacity-0');
+        setTimeout(() => {
+          loadingOverlay.classList.add('hidden');
+          loadingOverlay.style.display = 'none';
+        }, 280);
+      }
+    }
+
+    function showError(msg) {
+      window.__showViewerError(msg);
+    }
+
+    const isInIframe = window.self !== window.top;
+    if (!isInIframe) {
+      const titleEl = document.getElementById('standalone-title');
+      titleEl.classList.remove('hidden');
+      titleEl.classList.add('flex');
+    } else {
+      document.getElementById('sun-control-pill').classList.add('ml-12');
+    }
+
+    // تهيئة المشهد النهاري المشرق
+    const host = document.getElementById('canvas-host');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeaf5ff);
+    scene.fog = new THREE.FogExp2(0xeaf5ff, 0.0022);
+
+    // قبة سماء نهارية بتدرج طبيعي من السماوي الفاتح للأبيض في الأفق
+    const skyGeo = new THREE.SphereGeometry(260, 32, 24);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x60a5fa) },     // سماوي صافي في الأعلى
+        midColor: { value: new THREE.Color(0xbae6fd) },     // سماوي فاتح
+        bottomColor: { value: new THREE.Color(0xffffff) },  // أبيض ناصع عند الأفق
+      },
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = worldPosition.xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 bottomColor;
+        varying vec3 vWorldPosition;
+        void main() {
+          float h = clamp(normalize(vWorldPosition).y, 0.0, 1.0);
+          vec3 col = mix(bottomColor, midColor, smoothstep(0.0, 0.28, h));
+          col = mix(col, topColor, smoothstep(0.28, 0.9, h));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(skyDome);
+
+    const camera = new THREE.PerspectiveCamera(PERSPECTIVE_FOV, window.innerWidth / window.innerHeight, 0.05, 600);
+    camera.position.set(28, 28, 32);
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch (glErr) {
+      showError('تعذر تهيئة WebGL في المتصفح: ' + (glErr?.message || glErr));
+      throw glErr;
+    }
+
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    host.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.rotateSpeed = 0.52; // تقليل حساسية التدوير للتركيز بسلاسة
+    controls.zoomSpeed = 0.65;
+    controls.panSpeed = 0.65;
+    controls.autoRotate = false;
+    controls.autoRotateSpeed = 0.7; // سرعة دوران بطيئة ومريحة في وضع 3D
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 2;
+    controls.maxDistance = 150;
+
+    // إضاءة نهارية متوازنة: HemisphereLight + Ambient + DirectionalLight بظلال ناعمة
+    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0xe2e8f0, 1.45);
+    hemiLight.position.set(0, 60, 0);
+    scene.add(hemiLight);
+
+    const interiorBounceLight = new THREE.AmbientLight(0xffffff, 0.25);
+    scene.add(interiorBounceLight);
+
+    const sunLight = new THREE.DirectionalLight(0xffffff, 1.75);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 2;
+    sunLight.shadow.camera.far = 180;
+    const sc = 36;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
+    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.normalBias = 0.02;
+    scene.add(sunLight);
+
+    const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.55);
+    fillLight.position.set(-22, 18, -24);
+    scene.add(fillLight);
+
+    // تحديث موقع وزاوية الشمس من شريط التحكم (15° إلى 165°)
+    const sunSlider = document.getElementById('sun-angle-slider');
+    const sunAngleValue = document.getElementById('sun-angle-value');
+
+    function updateSunAngle(deg) {
+      const clamped = Math.max(15, Math.min(165, Number(deg) || 60));
+      sunAngleValue.textContent = `${clamped}°`;
+      const rad = THREE.MathUtils.degToRad(clamped);
+      const radius = 64;
+      // مسار الشمس من الشرق (+X) إلى الغرب (-X) بارتفاع طبيعي وأثر جانبي على Z
+      const x = Math.cos(rad) * radius;
+      const y = Math.max(10, Math.sin(rad) * radius);
+      const z = 24;
+      sunLight.position.set(x, y, z);
+
+      // دفء لطيف عند انخفاض الشمس قرب 15° أو 165° ونقاء أبيض عند الظهيرة
+      const noonFactor = Math.sin(rad);
+      sunLight.color.setRGB(1, 0.96 + 0.04 * noonFactor, 0.90 + 0.10 * noonFactor);
+      sunLight.intensity = 1.35 + 0.45 * noonFactor;
+    }
+    updateSunAngle(60);
+    sunSlider.addEventListener('input', (e) => updateSunAngle(e.target.value));
+
+    // أرضية محيطة فاتحة وشبكة معمارية هادئة
+    const groundFloorGeo = new THREE.PlaneGeometry(340, 340);
+    const groundFloorMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
+    const groundFloor = new THREE.Mesh(groundFloorGeo, groundFloorMat);
+    groundFloor.rotation.x = -Math.PI / 2;
+    groundFloor.position.y = -0.025;
+    groundFloor.receiveShadow = true;
+    scene.add(groundFloor);
+
+    const grid = new THREE.GridHelper(110, 55, 0xcbd5e1, 0xe2e8f0);
+    grid.position.y = -0.012;
+    const gridMats = Array.isArray(grid.material) ? grid.material : [grid.material];
+    gridMats.forEach((m) => {
+      m.transparent = true;
+      m.opacity = 0.65;
+    });
+    scene.add(grid);
+
+    // State
+    let modelGroup = null;
+    let allMeshes = [];
+    let colliderMeshes = [];
+    let roomFloorMeshes = [];
+    let roomsByApt = {}; // { apt1: [{ mesh, aptId, arabicName, lengthM, widthM, netArea, center, safeEyePos }] }
+    const materialSnapshots = new WeakMap();
+
+    let globalBounds = new THREE.Box3();
+    let activeApt = 'all';
+    let cameraMode = 'perspective';
+    let awaitingTourPlacement = false;
+    let minimapForced = null;
+    let minimapExpanded = false;
+    let showRoomLabels = true;
+    let showRoofIn3D = false;
+    let wallCollisionEnabled = true;
+    let autoRotateEnabled = false;
+    let clickSelectEnabled = true;
+    let cameraTween = null;
+    let tourEntryTween = null;
+
+    let tourYaw = 0;
+    let tourPitch = 0;
+    let targetYaw = 0;
+    let targetPitch = 0;
+    let tourDragging = false;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+    const keysDown = new Set();
+    const raycaster = new THREE.Raycaster();
+
+    // حلقة تأشير ثلاثية الأبعاد على الأرضية عند اختيار نقطة بداية الجولة 360°
+    const placementRingGeo = new THREE.RingGeometry(0.32, 0.48, 32);
+    placementRingGeo.rotateX(-Math.PI / 2);
+    const placementRingMat = new THREE.MeshBasicMaterial({
+      color: 0x0284c7,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const placementRing = new THREE.Mesh(placementRingGeo, placementRingMat);
+    placementRing.visible = false;
+    scene.add(placementRing);
+
+    let wallSegments = [];
+    const roomLabelsLayer = document.getElementById('room-labels-layer');
+    const activeRoomPins = []; // { el, worldPos, room }
+
+    const aptInfoCard = document.getElementById('apt-info-card');
+    const aptInfoCode = document.getElementById('apt-info-code');
+    const aptInfoName = document.getElementById('apt-info-name');
+    const aptInfoSubtitle = document.getElementById('apt-info-subtitle');
+    const aptInfoRoomsCount = document.getElementById('apt-info-rooms-count');
+    const aptInfoGross = document.getElementById('apt-info-gross');
+    const aptInfoNet = document.getElementById('apt-info-net');
+    const toggleLabelsBtn = document.getElementById('toggle-labels-btn');
+    const enterAptTourBtn = document.getElementById('enter-apt-tour-btn');
+    const toggleRoofBtn = document.getElementById('toggle-roof-btn');
+    const toggleRoofLabel = document.getElementById('toggle-roof-label');
+    const toggleAutoRotateBtn = document.getElementById('toggle-autorotate-btn');
+    const toggleClickSelectBtn = document.getElementById('toggle-click-select-btn');
+    const toggleCollisionBtn = document.getElementById('toggle-collision-btn');
+    const tourPickBanner = document.getElementById('tour-pick-banner');
+    const cancelPickBtn = document.getElementById('cancel-pick-btn');
+    const tourCurrentUnitEl = document.getElementById('tour-current-unit');
+    const expandMinimapBtn = document.getElementById('expand-minimap-btn');
+
+    const minimapCanvas = document.getElementById('minimap-canvas');
+    const minimapCtx = minimapCanvas.getContext('2d');
+    const minimapCard = document.getElementById('minimap-card');
+    const minimapUnitLabel = document.getElementById('minimap-unit-label');
+    const tourHud = document.getElementById('tour-hud');
+    const offscreenMapCanvas = document.createElement('canvas');
+    offscreenMapCanvas.width = 268;
+    offscreenMapCanvas.height = 240;
+
+    // صورة المخطط المعماري الأصلي المستخلصة من ملف PDF والمضبوطة إحداثياً بدقة
+    const MINIMAP_PDF_URL = '/projects/models/first_project_minimap.png';
+    const MINIMAP_UV = { uMin: 0.0315, uMax: 0.9755, vMin: 0.0190, vMax: 0.9735 };
+    let minimapBgImage = null;
+    const imgLoader = new Image();
+    imgLoader.onload = () => {
+      minimapBgImage = imgLoader;
+      drawMinimapBase();
+    };
+    imgLoader.src = MINIMAP_PDF_URL;
+
+    function getSelectionBounds(filterKey) {
+      const box = new THREE.Box3();
+      for (const m of allMeshes) {
+        if (m.userData.isRoof && !m.visible) continue;
+        if (filterKey === 'all' || m.userData.isSelectedInFilter) {
+          box.expandByObject(m);
+        }
+      }
+      return box.isEmpty() ? globalBounds.clone() : box;
+    }
+
+    function tweenCameraTo(toPos, toTarget, toFov = PERSPECTIVE_FOV, duration = 620) {
+      cameraTween = {
+        startTime: performance.now(),
+        duration,
+        fromPos: camera.position.clone(),
+        toPos: toPos.clone(),
+        fromTarget: controls.target.clone(),
+        toTarget: toTarget.clone(),
+        fromFov: camera.fov,
+        toFov,
+      };
+    }
+
+    function frameSelectionPerspective() {
+      const box = getSelectionBounds(activeApt);
+      const center = box.getCenter(new THREE.Vector3());
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      const dist = Math.max(sphere.radius * 1.72, 6.5);
+      const targetPos = new THREE.Vector3(
+        center.x + dist * 0.62,
+        center.y + dist * 0.66,
+        center.z + dist * 0.78
+      );
+      controls.enabled = true;
+      controls.maxPolarAngle = Math.PI * 0.49;
+      tweenCameraTo(targetPos, center, PERSPECTIVE_FOV);
+    }
+
+    function frameSelectionTop90() {
+      const box = getSelectionBounds(activeApt);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxSpan = Math.max(size.x, size.z, 8);
+      const height = maxSpan * 1.32;
+      const targetPos = new THREE.Vector3(center.x, center.y + height, center.z + 0.01);
+      controls.enabled = true;
+      controls.maxPolarAngle = Math.PI * 0.49;
+      tweenCameraTo(targetPos, center, 44);
+    }
+
+    function findSafeInteriorSpawn(box) {
+      const c = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const candidates = [
+        [0, 0],
+        [1.4, 0], [-1.4, 0], [0, 1.4], [0, -1.4],
+        [2.2, 2.2], [-2.2, 2.2], [2.2, -2.2], [-2.2, -2.2],
+      ];
+      const activeWallMeshes = allMeshes.filter((m) => activeApt === 'all' || m.userData.isSelectedInFilter);
+      const dirs = [
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(-1, 0, 0),
+        new THREE.Vector3(0, 0, 1),
+        new THREE.Vector3(0, 0, -1),
+      ];
+
+      let bestPoint = new THREE.Vector3(c.x, EYE_HEIGHT, c.z);
+      let bestScore = -1;
+
+      for (const [dx, dz] of candidates) {
+        if (Math.abs(dx) > size.x * 0.35 || Math.abs(dz) > size.z * 0.35) continue;
+        const pt = new THREE.Vector3(c.x + dx, EYE_HEIGHT, c.z + dz);
+        let minWallDist = 999;
+        for (const dir of dirs) {
+          raycaster.set(pt, dir);
+          const hits = raycaster.intersectObjects(activeWallMeshes, false);
+          if (hits.length > 0 && hits[0].distance < minWallDist) {
+            minWallDist = hits[0].distance;
+          }
+        }
+        if (minWallDist > bestScore) {
+          bestScore = minWallDist;
+          bestPoint = pt;
+        }
+      }
+      return bestPoint;
+    }
+
+    function applyTourRotation() {
+      const euler = new THREE.Euler(tourPitch, tourYaw, 0, 'YXZ');
+      camera.quaternion.setFromEuler(euler);
+    }
+
+    const locationRaycaster = new THREE.Raycaster();
+    let lastLocX = Infinity;
+    let lastLocZ = Infinity;
+
+    function updateCurrentTourUnit(force = false) {
+      if (cameraMode !== 'tour360' || !tourCurrentUnitEl) return;
+      if (!force && Math.hypot(camera.position.x - lastLocX, camera.position.z - lastLocZ) < 0.08) {
+        return;
+      }
+      lastLocX = camera.position.x;
+      lastLocZ = camera.position.z;
+
+      locationRaycaster.set(
+        new THREE.Vector3(camera.position.x, 1.4, camera.position.z),
+        new THREE.Vector3(0, -1, 0)
+      );
+      const hits = locationRaycaster.intersectObjects(roomFloorMeshes, false);
+      if (hits.length > 0 && hits[0].object.userData.roomInfo) {
+        const { aptId, arabicName } = hits[0].object.userData.roomInfo;
+        const aptName = APARTMENT_INFO[aptId]?.name || UNIT_META[aptId]?.label || aptId;
+        tourCurrentUnitEl.textContent = `${aptName} • ${arabicName}`;
+        return;
+      }
+
+      // فحص إن كان الزائر داخل منطقة النواة والدرج
+      const coreHits = locationRaycaster.intersectObjects(
+        allMeshes.filter((m) => /core|stair|landing|flight/i.test(m.name || '')),
+        false
+      );
+      if (coreHits.length > 0) {
+        tourCurrentUnitEl.textContent = 'النواة والدرج';
+        return;
+      }
+      tourCurrentUnitEl.textContent =
+        activeApt !== 'all' && APARTMENT_INFO[activeApt]
+          ? APARTMENT_INFO[activeApt].name
+          : 'الممر الرئيسي / خارج الوحدات';
+    }
+
+    function cancelTourPlacement() {
+      awaitingTourPlacement = false;
+      placementRing.visible = false;
+      tourPickBanner.classList.add('hidden');
+      tourPickBanner.style.display = 'none';
+    }
+
+    function startTourPlacementMode() {
+      awaitingTourPlacement = true;
+      if (cameraMode === 'tour360') {
+        cameraMode = 'perspective';
+        frameSelectionPerspective();
+      }
+      document.querySelectorAll('.cam-btn').forEach((btn) => {
+        const active = btn.dataset.cam === 'tour360';
+        btn.classList.toggle('bg-sky-600', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('shadow-md', active);
+        btn.classList.toggle('shadow-sky-600/25', active);
+        btn.classList.toggle('text-slate-700', !active);
+      });
+      tourPickBanner.classList.remove('hidden');
+      tourPickBanner.style.display = 'flex';
+      updateMinimapVisibility();
+    }
+
+    function enterTour360AtPoint(point, lookTarget = null) {
+      cancelTourPlacement();
+      cameraMode = 'tour360';
+      document.querySelectorAll('.cam-btn').forEach((btn) => {
+        const active = btn.dataset.cam === 'tour360';
+        btn.classList.toggle('bg-sky-600', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('shadow-md', active);
+        btn.classList.toggle('shadow-sky-600/25', active);
+        btn.classList.toggle('text-slate-700', !active);
+      });
+
+      cameraTween = null;
+      controls.enabled = false;
+      controls.autoRotate = false;
+
+      if (lookTarget) {
+        tourYaw = Math.atan2(point.x - lookTarget.x, point.z - lookTarget.z);
+      } else {
+        tourYaw = Math.atan2(point.x, point.z);
+      }
+      tourPitch = 0;
+      targetYaw = tourYaw;
+      targetPitch = tourPitch;
+
+      const targetPos = new THREE.Vector3(point.x, EYE_HEIGHT, point.z);
+      const targetQuat = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(tourPitch, tourYaw, 0, 'YXZ')
+      );
+
+      // انتقال انسيابي وسلس للكاميرا من المنظور 3D نزولاً إلى النقطة المختارة
+      tourEntryTween = {
+        startTime: performance.now(),
+        duration: 950,
+        fromPos: camera.position.clone(),
+        toPos: targetPos,
+        fromQuat: camera.quaternion.clone(),
+        toQuat: targetQuat,
+        fromFov: camera.fov,
+        toFov: TOUR_FOV,
+        roofActivated: false,
+      };
+
+      updateMinimapVisibility();
+      updateCurrentTourUnit(true);
+    }
+
+    function enterTour360(keepCurrentPosition = false) {
+      cancelTourPlacement();
+      cameraTween = null;
+      tourEntryTween = null;
+      controls.enabled = false;
+      controls.autoRotate = false;
+      camera.fov = TOUR_FOV;
+      camera.updateProjectionMatrix();
+
+      if (!keepCurrentPosition) {
+        const box = getSelectionBounds(activeApt);
+        const spawn = findSafeInteriorSpawn(box);
+        camera.position.copy(spawn);
+        tourYaw = Math.atan2(spawn.x, spawn.z);
+        tourPitch = 0;
+        targetYaw = tourYaw;
+        targetPitch = tourPitch;
+      } else {
+        camera.position.y = EYE_HEIGHT;
+      }
+      applyTourRotation();
+      updateCurrentTourUnit(true);
+    }
+
+    function syncRoofVisibility() {
+      const descendingAboveCeiling = Boolean(tourEntryTween && camera.position.y > 2.95);
+      const roofVisible =
+        cameraMode === 'tour360' && !awaitingTourPlacement && !descendingAboveCeiling
+          ? true
+          : showRoofIn3D;
+      for (const m of allMeshes) {
+        if (m.userData.isRoof) {
+          m.visible = roofVisible;
+        }
+      }
+      if (toggleRoofBtn && toggleRoofLabel) {
+        const isOnIn3D = showRoofIn3D && cameraMode !== 'tour360';
+        toggleRoofBtn.classList.toggle('bg-sky-600', isOnIn3D);
+        toggleRoofBtn.classList.toggle('text-white', isOnIn3D);
+        toggleRoofBtn.classList.toggle('text-slate-700', !isOnIn3D);
+        toggleRoofLabel.textContent = showRoofIn3D ? 'إخفاء الأسقف' : 'إظهار الأسقف';
+      }
+    }
+
+    function updateMinimapVisibility() {
+      const shouldShow =
+        minimapForced !== null ? minimapForced : cameraMode === 'tour360' || awaitingTourPlacement;
+      minimapCard.classList.toggle('hidden', !shouldShow);
+      minimapCard.style.display = shouldShow ? 'block' : 'none';
+      tourHud.classList.toggle('hidden', cameraMode !== 'tour360');
+      tourHud.style.display = cameraMode === 'tour360' ? 'block' : 'none';
+
+      syncRoofVisibility();
+
+      if (awaitingTourPlacement) {
+        host.classList.remove('cursor-grab', 'cursor-move');
+        host.classList.add('cursor-crosshair');
+      } else if (cameraMode === 'tour360') {
+        host.classList.remove('cursor-grab', 'cursor-crosshair');
+        host.classList.add('cursor-move');
+      } else {
+        host.classList.remove('cursor-move', 'cursor-crosshair');
+        host.classList.add('cursor-grab');
+      }
+    }
+
+    function setCameraMode(mode, keepTourPos = false) {
+      if (mode === 'tour360' && !keepTourPos) {
+        // عند الضغط على زر جولة 360° ننتظر نقر المستخدم على المخطط لتحديد نقطة البداية
+        startTourPlacementMode();
+        return;
+      }
+      cancelTourPlacement();
+      tourEntryTween = null;
+      cameraMode = mode;
+      document.querySelectorAll('.cam-btn').forEach((btn) => {
+        const active = btn.dataset.cam === mode;
+        btn.classList.toggle('bg-sky-600', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('shadow-md', active);
+        btn.classList.toggle('shadow-sky-600/25', active);
+        btn.classList.toggle('text-slate-700', !active);
+      });
+
+      if (mode === 'perspective') {
+        frameSelectionPerspective();
+      } else if (mode === 'top90') {
+        frameSelectionTop90();
+      } else if (mode === 'tour360') {
+        enterTour360(keepTourPos);
+      }
+      updateMinimapVisibility();
+    }
+
+    // تطبيق الشفافية واللون المزدوج للأرضيات حسب اختيار الشقة
+    function applyIsolationAndFloorColors(aptKey) {
+      const isAll = aptKey === 'all';
+      const roofVisible = cameraMode === 'tour360' ? true : showRoofIn3D;
+
+      for (const m of allMeshes) {
+        m.visible = m.userData.isRoof ? roofVisible : true;
+        const isMatched = isAll || meshMatchesFilter(m.name, aptKey);
+        m.userData.isSelectedInFilter = isMatched;
+
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          const snap = materialSnapshots.get(mat);
+          if (!snap) continue;
+
+          // إلغاء نمط الخطوط تماماً
+          mat.wireframe = false;
+
+          // نظام تلوين الأرضيات المزدوج:
+          // في وضع الكل: لون موحد لكل شقة | عند اختيار شقة: ألوان SketchUp/MTL التفصيلية الأصلية
+          if (m.userData.isRoomFloor && m.userData.floorApt) {
+            if (isAll && APT_FLOOR_ZONE_COLORS[m.userData.floorApt]) {
+              mat.color.set(APT_FLOOR_ZONE_COLORS[m.userData.floorApt]);
+            } else {
+              mat.color.copy(snap.origColor);
+            }
+          } else {
+            mat.color.copy(snap.origColor);
+          }
+
+          if (isMatched) {
+            mat.opacity = 1.0;
+            mat.transparent = snap.origTransparent;
+            mat.depthWrite = true;
+          } else {
+            mat.opacity = 0.15;
+            mat.transparent = true;
+            mat.depthWrite = false;
+          }
+
+          mat.needsUpdate = true;
+        }
+      }
+
+      colliderMeshes = allMeshes.filter(
+        (m) => m.userData.isCollider && (isAll || m.userData.isSelectedInFilter)
+      );
+    }
+
+    // بناء بطاقات الغرف العائمة وبطاقة معلومات الشقة
+    function rebuildRoomCardsAndSummary(aptKey) {
+      roomLabelsLayer.innerHTML = '';
+      activeRoomPins.length = 0;
+
+      const rooms = roomsByApt[aptKey];
+      const info = APARTMENT_INFO[aptKey];
+
+      if (!info || !rooms || aptKey === 'all' || aptKey === 'core') {
+        aptInfoCard.classList.add('hidden');
+        aptInfoCard.style.display = 'none';
+        return;
+      }
+
+      const totalNet = rooms.reduce((sum, r) => sum + r.netArea, 0);
+
+      aptInfoCode.textContent = aptKey;
+      aptInfoName.textContent = info.name;
+      aptInfoSubtitle.textContent = info.description || '';
+      aptInfoRoomsCount.textContent = `${rooms.length} فراغات`;
+      aptInfoGross.textContent = `${info.grossArea} م²`;
+      aptInfoNet.textContent = `${totalNet.toFixed(1)} م²`;
+
+      aptInfoCard.classList.remove('hidden');
+      aptInfoCard.style.display = 'block';
+      toggleLabelsBtn.textContent = showRoomLabels ? 'إخفاء بطاقات الغرف' : 'إظهار بطاقات الغرف';
+
+      if (!showRoomLabels) return;
+
+      for (const room of rooms) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className =
+          'room-pin glass-surface rounded-xl px-2.5 py-1.5 text-center shadow-lg shadow-sky-900/15 hover:border-sky-500 hover:bg-white cursor-pointer';
+        card.title = `انقر للدخول بجولة 360° داخل ${room.arabicName}`;
+        card.innerHTML = `
+          <div class="text-[11px] font-extrabold text-slate-900 leading-tight whitespace-nowrap">${room.arabicName}</div>
+          <div class="mt-0.5 flex items-center justify-center gap-1.5 text-[10px] font-semibold text-slate-600 whitespace-nowrap" dir="ltr">
+            <span>${room.lengthM.toFixed(1)}×${room.widthM.toFixed(1)}m</span>
+            <span class="rounded bg-emerald-500/15 px-1 py-0.5 font-bold text-emerald-700">${room.netArea.toFixed(1)} m²</span>
+          </div>
+        `;
+        card.addEventListener('click', (e) => {
+          e.stopPropagation();
+          enterTour360AtPoint(room.safeEyePos, new THREE.Vector3(0, EYE_HEIGHT, 0));
+        });
+
+        roomLabelsLayer.appendChild(card);
+        activeRoomPins.push({
+          el: card,
+          worldPos: new THREE.Vector3(room.center.x, 0.35, room.center.z),
+          room,
+        });
+      }
+    }
+
+    const _projVec = new THREE.Vector3();
+    function updateProjectedRoomCards() {
+      if (activeRoomPins.length === 0 || !showRoomLabels) return;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      for (const pin of activeRoomPins) {
+        _projVec.copy(pin.worldPos).project(camera);
+        // إخفاء البطاقة إذا كانت خلف الكاميرا أو خارج الإطار
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          pin.el.style.display = 'none';
+          continue;
+        }
+        const sx = (_projVec.x * 0.5 + 0.5) * w;
+        const sy = (-_projVec.y * 0.5 + 0.5) * h;
+
+        if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 60) {
+          pin.el.style.display = 'none';
+          continue;
+        }
+
+        pin.el.style.display = 'block';
+        pin.el.style.left = `${sx.toFixed(1)}px`;
+        pin.el.style.top = `${sy.toFixed(1)}px`;
+        const depthOrder = Math.max(1, Math.round((1 - _projVec.z) * 50));
+        pin.el.style.zIndex = String(depthOrder);
+      }
+    }
+
+    function setActiveApartment(aptKey) {
+      activeApt = aptKey;
+      minimapUnitLabel.textContent = UNIT_META[aptKey]?.label ?? aptKey;
+
+      document.querySelectorAll('.apt-btn').forEach((btn) => {
+        const active = btn.dataset.apt === aptKey;
+        btn.classList.toggle('bg-sky-600', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('shadow-md', active);
+        btn.classList.toggle('shadow-sky-600/25', active);
+        btn.classList.toggle('text-slate-700', !active);
+      });
+
+      applyIsolationAndFloorColors(aptKey);
+      rebuildRoomCardsAndSummary(aptKey);
+
+      if (cameraMode === 'perspective') {
+        frameSelectionPerspective();
+      } else if (cameraMode === 'top90') {
+        frameSelectionTop90();
+      } else if (cameraMode === 'tour360') {
+        enterTour360(false);
+      }
+      drawMinimapBase();
+    }
+
+    toggleLabelsBtn.addEventListener('click', () => {
+      showRoomLabels = !showRoomLabels;
+      rebuildRoomCardsAndSummary(activeApt);
+    });
+
+    enterAptTourBtn.addEventListener('click', () => {
+      setCameraMode('tour360');
+    });
+
+    // الخريطة المصغرة 2D (بصورة المخطط الأصلي من PDF والمطابقة إحداثياً مع المجسم)
+    function worldToMinimap(x, z) {
+      if (globalBounds.isEmpty()) return { px: 134, py: 120 };
+      const sizeX = globalBounds.max.x - globalBounds.min.x || 1;
+      const sizeZ = globalBounds.max.z - globalBounds.min.z || 1;
+      const u =
+        MINIMAP_UV.uMin + ((x - globalBounds.min.x) / sizeX) * (MINIMAP_UV.uMax - MINIMAP_UV.uMin);
+      const v =
+        MINIMAP_UV.vMin + ((z - globalBounds.min.z) / sizeZ) * (MINIMAP_UV.vMax - MINIMAP_UV.vMin);
+      return {
+        px: u * minimapCanvas.width,
+        py: v * minimapCanvas.height,
+      };
+    }
+
+    function minimapToWorld(px, py) {
+      const sizeX = globalBounds.max.x - globalBounds.min.x || 1;
+      const sizeZ = globalBounds.max.z - globalBounds.min.z || 1;
+      const u = px / minimapCanvas.width;
+      const v = py / minimapCanvas.height;
+      return {
+        x: globalBounds.min.x + ((u - MINIMAP_UV.uMin) / (MINIMAP_UV.uMax - MINIMAP_UV.uMin)) * sizeX,
+        z: globalBounds.min.z + ((v - MINIMAP_UV.vMin) / (MINIMAP_UV.vMax - MINIMAP_UV.vMin)) * sizeZ,
+      };
+    }
+
+    function buildWallSegments() {
+      wallSegments = [];
+      const v1 = new THREE.Vector3();
+      const v2 = new THREE.Vector3();
+      const v3 = new THREE.Vector3();
+
+      for (const mesh of allMeshes) {
+        mesh.updateMatrixWorld(true);
+        const pos = mesh.geometry?.attributes?.position;
+        if (!pos) continue;
+
+        const matWorld = mesh.matrixWorld;
+        const count = pos.count;
+        for (let i = 0; i + 2 < count; i += 3) {
+          v1.fromBufferAttribute(pos, i).applyMatrix4(matWorld);
+          v2.fromBufferAttribute(pos, i + 1).applyMatrix4(matWorld);
+          v3.fromBufferAttribute(pos, i + 2).applyMatrix4(matWorld);
+
+          const maxY = Math.max(v1.y, v2.y, v3.y);
+          const minY = Math.min(v1.y, v2.y, v3.y);
+          if (maxY < 0.25 || minY > 2.8) continue;
+
+          const edges = [
+            [v1.x, v1.z, v2.x, v2.z],
+            [v2.x, v2.z, v3.x, v3.z],
+            [v3.x, v3.z, v1.x, v1.z],
+          ];
+          for (const [x1, z1, x2, z2] of edges) {
+            const lenSq = (x2 - x1) * (x2 - x1) + (z2 - z1) * (z2 - z1);
+            if (lenSq > 0.04) {
+              wallSegments.push({ x1, z1, x2, z2, mesh });
+            }
+          }
+        }
+      }
+      drawMinimapBase();
+    }
+
+    function drawMinimapBase() {
+      if (!offscreenMapCanvas || globalBounds.isEmpty()) return;
+      const ctx = offscreenMapCanvas.getContext('2d');
+      ctx.clearRect(0, 0, offscreenMapCanvas.width, offscreenMapCanvas.height);
+
+      // رسم صورة المخطط الأصلي من PDF كخلفية كاملة للخريطة
+      if (minimapBgImage) {
+        ctx.drawImage(minimapBgImage, 0, 0, offscreenMapCanvas.width, offscreenMapCanvas.height);
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, offscreenMapCanvas.width, offscreenMapCanvas.height);
+      }
+
+      // عند عزل شقة محددة نظهر حدودها بشكل بارز فوق صورة المخطط
+      if (activeApt !== 'all') {
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(2, 132, 199, 0.85)';
+        ctx.beginPath();
+        for (const s of wallSegments) {
+          if (!s.mesh.userData.isSelectedInFilter) continue;
+          const p1 = worldToMinimap(s.x1, s.z1);
+          const p2 = worldToMinimap(s.x2, s.z2);
+          ctx.moveTo(p1.px, p1.py);
+          ctx.lineTo(p2.px, p2.py);
+        }
+        ctx.stroke();
+      } else if (!minimapBgImage) {
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = '#64748b';
+        ctx.beginPath();
+        for (const s of wallSegments) {
+          const p1 = worldToMinimap(s.x1, s.z1);
+          const p2 = worldToMinimap(s.x2, s.z2);
+          ctx.moveTo(p1.px, p1.py);
+          ctx.lineTo(p2.px, p2.py);
+        }
+        ctx.stroke();
+      }
+    }
+
+    function renderMinimapFrame() {
+      if (minimapCard.classList.contains('hidden') || minimapCard.style.display === 'none' || globalBounds.isEmpty()) return;
+      minimapCtx.clearRect(0, 0, minimapCanvas.width, minimapCanvas.height);
+      minimapCtx.drawImage(offscreenMapCanvas, 0, 0);
+
+      const pos = worldToMinimap(camera.position.x, camera.position.z);
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      const angle = Math.atan2(forward.z, forward.x);
+
+      minimapCtx.save();
+      minimapCtx.translate(pos.px, pos.py);
+      minimapCtx.rotate(angle);
+      const grad = minimapCtx.createRadialGradient(0, 0, 2, 0, 0, 28);
+      grad.addColorStop(0, 'rgba(14, 165, 233, 0.55)');
+      grad.addColorStop(1, 'rgba(14, 165, 233, 0.0)');
+      minimapCtx.fillStyle = grad;
+      minimapCtx.beginPath();
+      minimapCtx.moveTo(0, 0);
+      minimapCtx.arc(0, 0, 28, -0.52, 0.52);
+      minimapCtx.closePath();
+      minimapCtx.fill();
+      minimapCtx.restore();
+
+      minimapCtx.beginPath();
+      minimapCtx.arc(pos.px, pos.py, 5, 0, Math.PI * 2);
+      minimapCtx.fillStyle = '#0284c7';
+      minimapCtx.fill();
+      minimapCtx.lineWidth = 2;
+      minimapCtx.strokeStyle = '#ffffff';
+      minimapCtx.stroke();
+    }
+
+    function handleMinimapJump(clientX, clientY) {
+      const rect = minimapCanvas.getBoundingClientRect();
+      const px = ((clientX - rect.left) / rect.width) * minimapCanvas.width;
+      const py = ((clientY - rect.top) / rect.height) * minimapCanvas.height;
+      const target = minimapToWorld(px, py);
+
+      if (awaitingTourPlacement) {
+        enterTour360AtPoint(new THREE.Vector3(target.x, EYE_HEIGHT, target.z));
+        return;
+      }
+
+      if (cameraMode === 'tour360') {
+        camera.position.set(target.x, EYE_HEIGHT, target.z);
+        updateCurrentTourUnit(true);
+      } else {
+        const diff = camera.position.clone().sub(controls.target);
+        controls.target.set(target.x, 1.2, target.z);
+        camera.position.copy(controls.target).add(diff);
+      }
+    }
+
+    let mapDragging = false;
+    minimapCanvas.addEventListener('pointerdown', (e) => {
+      mapDragging = true;
+      handleMinimapJump(e.clientX, e.clientY);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (mapDragging) handleMinimapJump(e.clientX, e.clientY);
+    });
+    window.addEventListener('pointerup', () => {
+      mapDragging = false;
+    });
+
+    expandMinimapBtn.addEventListener('click', () => {
+      minimapExpanded = !minimapExpanded;
+      expandMinimapBtn.textContent = minimapExpanded ? 'تصغير' : 'تكبير';
+      minimapCard.classList.toggle('w-64', !minimapExpanded);
+      minimapCard.classList.toggle('sm:w-72', !minimapExpanded);
+      minimapCard.classList.toggle('w-80', minimapExpanded);
+      minimapCard.classList.toggle('sm:w-[440px]', minimapExpanded);
+    });
+
+    cancelPickBtn.addEventListener('click', () => {
+      cancelTourPlacement();
+      setCameraMode('perspective');
+    });
+
+    // حساب موضع النقر بالماوس على الأرضية عند اختيار نقطة بداية الجولة 360°
+    const pickRaycaster = new THREE.Raycaster();
+    const pickNdc = new THREE.Vector2();
+    const groundPlaneMath = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    let orbitDownX = 0;
+    let orbitDownY = 0;
+
+    function pickFloorPointFromPointer(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pickNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pickNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      pickRaycaster.setFromCamera(pickNdc, camera);
+
+      const floorHits = pickRaycaster.intersectObjects(roomFloorMeshes, false);
+      if (floorHits.length > 0) {
+        return floorHits[0].point.clone();
+      }
+      const planePt = new THREE.Vector3();
+      if (pickRaycaster.ray.intersectPlane(groundPlaneMath, planePt)) {
+        return planePt;
+      }
+      return null;
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      orbitDownX = e.clientX;
+      orbitDownY = e.clientY;
+      if (cameraMode !== 'tour360') {
+        cameraTween = null;
+        return;
+      }
+      tourDragging = true;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (awaitingTourPlacement && e.target === renderer.domElement) {
+        const pt = pickFloorPointFromPointer(e.clientX, e.clientY);
+        if (pt) {
+          placementRing.position.set(pt.x, 0.05, pt.z);
+          placementRing.visible = true;
+        }
+      } else if (clickSelectEnabled && cameraMode !== 'tour360' && e.target === renderer.domElement) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pickNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pickNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        pickRaycaster.setFromCamera(pickNdc, camera);
+        const hits = pickRaycaster.intersectObjects(allMeshes, false);
+        const match = hits.find((h) => h.object.visible && h.object.userData.ownerUnit && !h.object.userData.isShared);
+        renderer.domElement.style.cursor = match ? 'pointer' : '';
+      }
+      if (cameraMode !== 'tour360' || !tourDragging || tourEntryTween) return;
+      const dx = e.clientX - lastPointerX;
+      const dy = e.clientY - lastPointerY;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+
+      // حساسية هادئة ودقيقة للالتفاف في جولة 360°
+      targetYaw += dx * 0.0016;
+      targetPitch = THREE.MathUtils.clamp(targetPitch + dy * 0.0014, -1.25, 1.25);
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      const moved = Math.hypot(e.clientX - orbitDownX, e.clientY - orbitDownY);
+      if (e.target === renderer.domElement && moved < 6) {
+        if (awaitingTourPlacement) {
+          const pt = pickFloorPointFromPointer(e.clientX, e.clientY);
+          if (pt) {
+            enterTour360AtPoint(new THREE.Vector3(pt.x, EYE_HEIGHT, pt.z));
+          }
+        } else if (clickSelectEnabled && cameraMode !== 'tour360') {
+          const rect = renderer.domElement.getBoundingClientRect();
+          pickNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          pickNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          pickRaycaster.setFromCamera(pickNdc, camera);
+          const hits = pickRaycaster.intersectObjects(allMeshes, false);
+          const match = hits.find((h) => h.object.visible && h.object.userData.ownerUnit && !h.object.userData.isShared);
+          if (match) {
+            setActiveApartment(match.object.userData.ownerUnit);
+          }
+        }
+      }
+      tourDragging = false;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (handleBrochureKey(e)) return;
+      if (cameraMode !== 'tour360') return;
+      keysDown.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => {
+      keysDown.delete(e.code);
+    });
+
+    let activePadDir = null;
+    document.querySelectorAll('.tour-step-btn').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        activePadDir = btn.dataset.move;
+      });
+    });
+    window.addEventListener('pointerup', () => { activePadDir = null; });
+
+    const collisionRaycaster = new THREE.Raycaster();
+
+    function isAxisBlocked(originX, originZ, dirX, dirZ, stepLen) {
+      if (!wallCollisionEnabled || colliderMeshes.length === 0) return false;
+      const checkHeights = [0.95, 1.48];
+      const baseLen = Math.hypot(dirX, dirZ) || 1;
+      const nx = dirX / baseLen;
+      const nz = dirZ / baseLen;
+      // فحص شعاع أمامي مباشر وشعاعين جانبيين لمنع اختراق الزوايا والأعمدة
+      const angles = [0, 0.36, -0.36];
+      const maxCheckDist = stepLen + COLLISION_RADIUS;
+      collisionRaycaster.far = maxCheckDist;
+
+      for (const h of checkHeights) {
+        const origin = new THREE.Vector3(originX, h, originZ);
+        for (const a of angles) {
+          const cosA = Math.cos(a);
+          const sinA = Math.sin(a);
+          const rx = nx * cosA - nz * sinA;
+          const rz = nx * sinA + nz * cosA;
+          collisionRaycaster.set(origin, new THREE.Vector3(rx, 0, rz));
+          const hits = collisionRaycaster.intersectObjects(colliderMeshes, false);
+          if (hits.length > 0 && hits[0].distance < maxCheckDist && hits[0].distance > 0.02) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function stepTourMovement(dt) {
+      if (cameraMode !== 'tour360') return;
+      const speed = WALK_SPEED * dt;
+      const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), tourYaw);
+      const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), tourYaw);
+
+      let moveX = 0;
+      let moveZ = 0;
+
+      if (keysDown.has('KeyW') || keysDown.has('ArrowUp') || activePadDir === 'forward') {
+        moveX += forward.x * speed;
+        moveZ += forward.z * speed;
+      }
+      if (keysDown.has('KeyS') || keysDown.has('ArrowDown') || activePadDir === 'backward') {
+        moveX -= forward.x * speed;
+        moveZ -= forward.z * speed;
+      }
+      if (keysDown.has('KeyD') || keysDown.has('ArrowRight') || activePadDir === 'right') {
+        moveX += right.x * speed;
+        moveZ += right.z * speed;
+      }
+      if (keysDown.has('KeyA') || keysDown.has('ArrowLeft') || activePadDir === 'left') {
+        moveX -= right.x * speed;
+        moveZ -= right.z * speed;
+      }
+
+      if (Math.abs(moveX) > 1e-5) {
+        if (!isAxisBlocked(camera.position.x, camera.position.z, Math.sign(moveX), 0, Math.abs(moveX))) {
+          camera.position.x += moveX;
+        }
+      }
+      if (Math.abs(moveZ) > 1e-5) {
+        if (!isAxisBlocked(camera.position.x, camera.position.z, 0, Math.sign(moveZ), Math.abs(moveZ))) {
+          camera.position.z += moveZ;
+        }
+      }
+      camera.position.y = EYE_HEIGHT;
+      updateCurrentTourUnit(false);
+    }
+
+    document.querySelectorAll('.apt-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setActiveApartment(btn.dataset.apt));
+    });
+
+    document.querySelectorAll('.cam-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setCameraMode(btn.dataset.cam));
+    });
+
+    toggleAutoRotateBtn.addEventListener('click', () => {
+      if (cameraMode === 'tour360') {
+        autoRotateEnabled = true;
+        setCameraMode('perspective');
+      } else {
+        autoRotateEnabled = !autoRotateEnabled;
+      }
+      toggleAutoRotateBtn.classList.toggle('bg-sky-600', autoRotateEnabled);
+      toggleAutoRotateBtn.classList.toggle('text-white', autoRotateEnabled);
+      toggleAutoRotateBtn.classList.toggle('shadow-md', autoRotateEnabled);
+      toggleAutoRotateBtn.classList.toggle('shadow-sky-600/25', autoRotateEnabled);
+      toggleAutoRotateBtn.classList.toggle('text-slate-700', !autoRotateEnabled);
+    });
+
+    toggleClickSelectBtn.addEventListener('click', () => {
+      clickSelectEnabled = !clickSelectEnabled;
+      toggleClickSelectBtn.classList.toggle('bg-sky-600', clickSelectEnabled);
+      toggleClickSelectBtn.classList.toggle('text-white', clickSelectEnabled);
+      toggleClickSelectBtn.classList.toggle('shadow-md', clickSelectEnabled);
+      toggleClickSelectBtn.classList.toggle('shadow-sky-600/25', clickSelectEnabled);
+      toggleClickSelectBtn.classList.toggle('text-slate-700', !clickSelectEnabled);
+      if (!clickSelectEnabled) {
+        renderer.domElement.style.cursor = '';
+      }
+    });
+
+    toggleRoofBtn.addEventListener('click', () => {
+      if (cameraMode === 'tour360') {
+        // السماح أيضاً بإطفاء/تفعيل الأسقف أو العودة للمنظور 3D
+        setCameraMode('perspective');
+        showRoofIn3D = true;
+      } else {
+        showRoofIn3D = !showRoofIn3D;
+      }
+      syncRoofVisibility();
+    });
+
+    toggleCollisionBtn.addEventListener('click', () => {
+      wallCollisionEnabled = !wallCollisionEnabled;
+      toggleCollisionBtn.textContent = wallCollisionEnabled ? 'مفعّل' : 'متوقف';
+      toggleCollisionBtn.classList.toggle('bg-emerald-600', wallCollisionEnabled);
+      toggleCollisionBtn.classList.toggle('hover:bg-emerald-700', wallCollisionEnabled);
+      toggleCollisionBtn.classList.toggle('bg-amber-600', !wallCollisionEnabled);
+      toggleCollisionBtn.classList.toggle('hover:bg-amber-700', !wallCollisionEnabled);
+    });
+
+    document.getElementById('toggle-minimap-btn').addEventListener('click', () => {
+      if (brochureMode === 'compact') {
+        setBrochureMode('closed');
+      }
+      const currentlyVisible = !minimapCard.classList.contains('hidden') && minimapCard.style.display !== 'none';
+      minimapForced = !currentlyVisible;
+      updateMinimapVisibility();
+    });
+
+    // =========================================================================
+    // البروشور التفاعلي لمشروع سيتي سويد (عرض / إخفاء / توسيع / ملء الشاشة)
+    // =========================================================================
+    const BROCHURE_SLIDES = [
+      { page: 1, title: 'الغلاف — مشروع سيتي سويد', short: 'الغلاف', src: '/projects/brochures/city-sweed/page-01.png' },
+      { page: 2, title: 'المشروع والموقع — مدينة الباب', short: 'الموقع', src: '/projects/brochures/city-sweed/page-02.png' },
+      { page: 3, title: 'المواصفات المعتمدة والتشطيبات', short: 'المواصفات', src: '/projects/brochures/city-sweed/page-03.png' },
+      { page: 4, title: 'مخطط الكتلة الأولى (A + B)', short: 'كتلة A+B', src: '/projects/brochures/city-sweed/page-04.png' },
+      { page: 5, title: 'مخطط الكتلة الثانية (C + D)', short: 'كتلة C+D', src: '/projects/brochures/city-sweed/page-05.png' },
+      { page: 6, title: 'قائمة الأسعار — الطابق الأول', short: 'الطابق 1', src: '/projects/brochures/city-sweed/page-06.png' },
+      { page: 7, title: 'قائمة الأسعار — الطابق الثاني', short: 'الطابق 2', src: '/projects/brochures/city-sweed/page-07.png' },
+      { page: 8, title: 'قائمة الأسعار — الطابق الثالث', short: 'الطابق 3', src: '/projects/brochures/city-sweed/page-08.png' },
+      { page: 9, title: 'قائمة الأسعار — الطابق الرابع', short: 'الطابق 4', src: '/projects/brochures/city-sweed/page-09.png' },
+      { page: 10, title: 'قائمة الأسعار — الطابق الخامس', short: 'الطابق 5', src: '/projects/brochures/city-sweed/page-10.png' },
+      { page: 11, title: 'تسهيلات الدفع والتواصل — PRO عقارات', short: 'التواصل', src: '/projects/brochures/city-sweed/page-11.png' },
+    ];
+
+    const brochureToggleBtn = document.getElementById('brochure-toggle-btn');
+    const brochureBackdrop = document.getElementById('brochure-backdrop');
+    const brochurePanel = document.getElementById('brochure-panel');
+    const brochureSlideTitle = document.getElementById('brochure-slide-title');
+    const brochureSlideMeta = document.getElementById('brochure-slide-meta');
+    const brochureSlideImg = document.getElementById('brochure-slide-img');
+    const brochureCounterPill = document.getElementById('brochure-counter-pill');
+    const brochureCompactHint = document.getElementById('brochure-compact-hint');
+    const brochureExpandBtn = document.getElementById('brochure-expand-btn');
+    const brochureExpandLabel = document.getElementById('brochure-expand-label');
+    const brochureFullscreenBtn = document.getElementById('brochure-fullscreen-btn');
+    const brochureFullscreenLabel = document.getElementById('brochure-fullscreen-label');
+    const brochureCloseBtn = document.getElementById('brochure-close-btn');
+    const brochurePrevBtn = document.getElementById('brochure-prev-btn');
+    const brochureNextBtn = document.getElementById('brochure-next-btn');
+    const brochurePrevTextBtn = document.getElementById('brochure-prev-text-btn');
+    const brochureNextTextBtn = document.getElementById('brochure-next-text-btn');
+    const brochureThumbsRow = document.getElementById('brochure-thumbs-row');
+
+    if (isInIframe) {
+      brochurePanel.classList.add('brochure-embedded');
+    }
+
+    var brochureMode = 'closed'; // 'closed' | 'compact' | 'expanded' | 'fullscreen'
+    var brochureIndex = 0;
+    let brochureHidMinimap = false;
+    const brochureThumbBtns = [];
+
+    function renderBrochureThumbs() {
+      brochureThumbsRow.innerHTML = '';
+      brochureThumbBtns.length = 0;
+      BROCHURE_SLIDES.forEach((slide, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'flex shrink-0 flex-col items-center gap-1 rounded-xl border border-white/10 bg-[#1d1030]/75 p-1 transition hover:border-[#c8a45e]/60';
+        btn.innerHTML = `
+          <img src="${slide.src}" alt="${slide.short}" class="h-11 w-20 rounded-lg object-cover pointer-events-none" />
+          <span class="text-[10px] font-bold text-[#f3eee6]">${slide.page}. ${slide.short}</span>
+        `;
+        btn.addEventListener('click', () => setBrochureSlide(idx));
+        brochureThumbsRow.appendChild(btn);
+        brochureThumbBtns.push(btn);
+      });
+    }
+
+    function updateBrochureSlideUI() {
+      const slide = BROCHURE_SLIDES[brochureIndex] || BROCHURE_SLIDES[0];
+      brochureSlideTitle.textContent = slide.title;
+      brochureSlideMeta.textContent = `صفحة ${brochureIndex + 1} من ${BROCHURE_SLIDES.length} · بروشور سيتي سويد`;
+      brochureCounterPill.textContent = `${brochureIndex + 1} / ${BROCHURE_SLIDES.length}`;
+      brochureSlideImg.src = slide.src;
+      brochureSlideImg.alt = slide.title;
+
+      const atStart = brochureIndex === 0;
+      const atEnd = brochureIndex === BROCHURE_SLIDES.length - 1;
+      brochurePrevBtn.disabled = atStart;
+      brochurePrevTextBtn.disabled = atStart;
+      brochureNextBtn.disabled = atEnd;
+      brochureNextTextBtn.disabled = atEnd;
+
+      const activeChapterSlide =
+        brochureIndex === 0 ? 0
+          : brochureIndex === 1 ? 1
+          : brochureIndex <= 3 ? 2
+          : brochureIndex === 4 ? 4
+          : brochureIndex <= 9 ? 5
+          : 10;
+
+      document.querySelectorAll('.brochure-jump-btn').forEach((btn) => {
+        const isActive = Number(btn.dataset.slide) === activeChapterSlide;
+        btn.classList.toggle('bg-[#c8a45e]', isActive);
+        btn.classList.toggle('text-[#1d1030]', isActive);
+        btn.classList.toggle('bg-white/5', !isActive);
+        btn.classList.toggle('text-[#e6c684]', !isActive);
+      });
+
+      brochureThumbBtns.forEach((btn, idx) => {
+        const isSel = idx === brochureIndex;
+        btn.classList.toggle('brochure-thumb-active', isSel);
+        btn.classList.toggle('bg-[#c8a45e]/20', isSel);
+        if (isSel && brochureMode !== 'compact' && brochureMode !== 'closed') {
+          btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        }
+      });
+    }
+
+    function setBrochureSlide(idx) {
+      brochureIndex = Math.max(0, Math.min(BROCHURE_SLIDES.length - 1, idx));
+      updateBrochureSlideUI();
+    }
+
+    function setBrochureMode(nextMode) {
+      const prevMode = brochureMode;
+      brochureMode = nextMode;
+
+      brochurePanel.classList.remove('brochure-compact', 'brochure-expanded', 'brochure-fullscreen');
+
+      if (nextMode === 'compact') {
+        if (minimapCard.style.display !== 'none' && !minimapCard.classList.contains('hidden')) {
+          brochureHidMinimap = true;
+          minimapCard.classList.add('hidden');
+          minimapCard.style.display = 'none';
+        }
+        brochurePanel.classList.add('brochure-compact');
+        brochureBackdrop.classList.add('hidden');
+        brochureExpandLabel.textContent = 'توسيع';
+        brochureFullscreenLabel.textContent = 'ملء الشاشة';
+        brochureCompactHint.textContent = 'اضغط على الصورة للتوسيع · أو الأسهم للتنقل';
+        brochureSlideImg.title = 'اضغط لتوسيع البروشور';
+      } else if (nextMode === 'expanded') {
+        if (brochureHidMinimap) {
+          brochureHidMinimap = false;
+          updateMinimapVisibility();
+        }
+        brochurePanel.classList.add('brochure-expanded');
+        brochureBackdrop.classList.remove('hidden');
+        brochureExpandLabel.textContent = 'مصغّر';
+        brochureFullscreenLabel.textContent = 'ملء الشاشة';
+        brochureCompactHint.textContent = 'اضغط على الشريط أدناه لاختيار أي صفحة مباشرة';
+        brochureSlideImg.title = 'اضغط لملء الشاشة';
+      } else if (nextMode === 'fullscreen') {
+        if (brochureHidMinimap) {
+          brochureHidMinimap = false;
+          updateMinimapVisibility();
+        }
+        brochurePanel.classList.add('brochure-fullscreen');
+        brochureBackdrop.classList.add('hidden');
+        brochureExpandLabel.textContent = 'نافذة';
+        brochureFullscreenLabel.textContent = 'تصغير';
+        brochureCompactHint.textContent = 'استخدم أسهم لوحة المفاتيح أو Esc للتصغير';
+        brochureSlideImg.title = 'عرض بملء الشاشة';
+      } else {
+        // closed
+        brochureBackdrop.classList.add('hidden');
+        if (brochureHidMinimap) {
+          brochureHidMinimap = false;
+          updateMinimapVisibility();
+        }
+      }
+
+      const isOpen = nextMode !== 'closed';
+      brochureToggleBtn.classList.toggle('ring-2', isOpen);
+      brochureToggleBtn.classList.toggle('ring-[#c8a45e]/60', isOpen);
+      brochureToggleBtn.classList.toggle('bg-[#2a1945]', isOpen);
+      brochureToggleBtn.classList.toggle('bg-[#1d1030]', !isOpen);
+
+      if (prevMode === 'closed' && isOpen) {
+        updateBrochureSlideUI();
+      } else if (isOpen) {
+        updateBrochureSlideUI();
+      }
+    }
+
+    function handleBrochureKey(e) {
+      if (brochureMode === 'closed') return false;
+      if (e.key === 'Escape') {
+        if (brochureMode === 'fullscreen') setBrochureMode('expanded');
+        else if (brochureMode === 'expanded') setBrochureMode('compact');
+        else setBrochureMode('closed');
+        return true;
+      }
+      if (e.key === 'ArrowLeft') {
+        setBrochureSlide(brochureIndex + 1);
+        return true;
+      }
+      if (e.key === 'ArrowRight') {
+        setBrochureSlide(brochureIndex - 1);
+        return true;
+      }
+      return false;
+    }
+
+    renderBrochureThumbs();
+    updateBrochureSlideUI();
+
+    brochureToggleBtn.addEventListener('click', () => {
+      if (brochureMode === 'closed') {
+        setBrochureMode('compact');
+      } else {
+        setBrochureMode('closed');
+      }
+    });
+
+    brochureExpandBtn.addEventListener('click', () => {
+      if (brochureMode === 'expanded') {
+        setBrochureMode('compact');
+      } else {
+        setBrochureMode('expanded');
+      }
+    });
+
+    brochureFullscreenBtn.addEventListener('click', () => {
+      if (brochureMode === 'fullscreen') {
+        setBrochureMode('expanded');
+      } else {
+        setBrochureMode('fullscreen');
+      }
+    });
+
+    brochureCloseBtn.addEventListener('click', () => setBrochureMode('closed'));
+    brochureBackdrop.addEventListener('click', () => setBrochureMode('compact'));
+
+    brochureSlideImg.addEventListener('click', () => {
+      if (brochureMode === 'compact') setBrochureMode('expanded');
+      else if (brochureMode === 'expanded') setBrochureMode('fullscreen');
+    });
+
+    brochurePrevBtn.addEventListener('click', () => setBrochureSlide(brochureIndex - 1));
+    brochurePrevTextBtn.addEventListener('click', () => setBrochureSlide(brochureIndex - 1));
+    brochureNextBtn.addEventListener('click', () => setBrochureSlide(brochureIndex + 1));
+    brochureNextTextBtn.addEventListener('click', () => setBrochureSlide(brochureIndex + 1));
+
+    document.querySelectorAll('.brochure-jump-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setBrochureSlide(Number(btn.dataset.slide || 0)));
+    });
+
+    ['pointerdown', 'wheel', 'touchstart'].forEach((evtName) => {
+      brochurePanel.addEventListener(evtName, (e) => e.stopPropagation(), { passive: true });
+      brochureBackdrop.addEventListener(evtName, (e) => e.stopPropagation(), { passive: true });
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let prevTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      prevTime = now;
+
+      if (cameraTween) {
+        const t = Math.min(1, (now - cameraTween.startTime) / cameraTween.duration);
+        const ease = 1 - Math.pow(1 - t, 3);
+        camera.position.lerpVectors(cameraTween.fromPos, cameraTween.toPos, ease);
+        controls.target.lerpVectors(cameraTween.fromTarget, cameraTween.toTarget, ease);
+        if (Math.abs(camera.fov - cameraTween.toFov) > 0.05) {
+          camera.fov = THREE.MathUtils.lerp(cameraTween.fromFov, cameraTween.toFov, ease);
+          camera.updateProjectionMatrix();
+        }
+        if (t >= 1) cameraTween = null;
+      }
+
+      if (tourEntryTween) {
+        const t = Math.min(1, (now - tourEntryTween.startTime) / tourEntryTween.duration);
+        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        camera.position.lerpVectors(tourEntryTween.fromPos, tourEntryTween.toPos, ease);
+        camera.quaternion.slerpQuaternions(tourEntryTween.fromQuat, tourEntryTween.toQuat, ease);
+        if (Math.abs(camera.fov - tourEntryTween.toFov) > 0.05) {
+          camera.fov = THREE.MathUtils.lerp(tourEntryTween.fromFov, tourEntryTween.toFov, ease);
+          camera.updateProjectionMatrix();
+        }
+        // تفعيل الأسقف بانسيابية لحظة دخول الغرفة تحت مستوى السقف
+        if (!tourEntryTween.roofActivated && camera.position.y < 2.95) {
+          tourEntryTween.roofActivated = true;
+          syncRoofVisibility();
+        }
+        if (t >= 1) {
+          tourEntryTween = null;
+          applyTourRotation();
+          syncRoofVisibility();
+          updateCurrentTourUnit(true);
+        }
+      } else if (cameraMode === 'tour360') {
+        // تنعيم حركة دوران الكاميرا 360° للتركيز بدقة بدون اهتزاز
+        const rotSmooth = 1 - Math.exp(-12 * dt);
+        tourYaw += (targetYaw - tourYaw) * rotSmooth;
+        tourPitch += (targetPitch - tourPitch) * rotSmooth;
+        applyTourRotation();
+        stepTourMovement(dt);
+      } else {
+        controls.autoRotate = autoRotateEnabled && !awaitingTourPlacement && !cameraTween;
+        controls.update();
+      }
+
+      renderer.render(scene, camera);
+      renderMinimapFrame();
+      updateProjectedRoomCards();
+    }
+    requestAnimationFrame(animate);
+
+    function detectOwnerUnit(meshName) {
+      const tokens = (meshName || '').toLowerCase().split(/\s+/).filter(Boolean);
+      if (tokens.some((t) => t.startsWith('shared_'))) {
+        return { ownerUnit: null, isShared: true };
+      }
+      const order = ['apt1d', 'apt2d', 'apt1', 'apt2', 'apt3', 'apt4'];
+      for (const key of order) {
+        if (tokens.some((t) => t === key || t.startsWith(key + '_'))) {
+          return { ownerUnit: key, isShared: false };
+        }
+      }
+      if (tokens.some((t) => t === 'apt_bathroom' || t === 'apt_kitchen')) {
+        return { ownerUnit: 'apt1', isShared: false };
+      }
+      if (tokens.some((t) => t === 'group3')) {
+        return { ownerUnit: 'apt1d', isShared: false };
+      }
+      if (tokens.some((t) => t.includes('core') || /^(stair_body|flight|landing|handrail)/.test(t))) {
+        return { ownerUnit: 'core', isShared: false };
+      }
+      return { ownerUnit: null, isShared: false };
+    }
+
+    async function loadSketchUpModel() {
+      await syncApartmentInfoFromManifest();
+
+      try {
+        const manager = new THREE.LoadingManager();
+        // مطابقة مسار خامة الطوب في MTL (bricks/Brick_09_1K_2.png) مع مكانها الفعلي في first_project/
+        manager.setURLModifier((url) => {
+          if (url.toLowerCase().includes('brick_09_1k_2.png')) {
+            return '/projects/models/first_project/Brick_09_1K_2.png';
+          }
+          return url;
+        });
+        manager.onError = (url) => {
+          console.error('Three.js LoadingManager error on:', url);
+          showError('تعذر تحميل أحد ملفات المجسم أو الخامات: ' + url);
+        };
+
+        const mtlLoader = new MTLLoader(manager);
+        mtlLoader.setResourcePath(RESOURCE_PATH);
+        mtlLoader.setMaterialOptions({ side: THREE.DoubleSide });
+
+        loadingStatus.textContent = 'جاري تحميل ملف الخامات (.mtl)...';
+        progressBar.style.width = '25%';
+
+        mtlLoader.load(
+          MTL_URL,
+          (materials) => {
+            try {
+              materials.preload();
+
+              for (const [matName, mat] of Object.entries(materials.materials)) {
+                mat.side = THREE.DoubleSide;
+                if (mat.map) {
+                  mat.map.wrapS = THREE.RepeatWrapping;
+                  mat.map.wrapT = THREE.RepeatWrapping;
+                  mat.map.colorSpace = THREE.SRGBColorSpace;
+                  mat.map.needsUpdate = true;
+                }
+                // توحيد خامة البيتون إلى رمادي بيتون صافي بدون أي صبغة صفراء
+                if (/concrete/i.test(matName)) {
+                  mat.color.setHex(CONCRETE_GRAY_HEX);
+                }
+              }
+
+              loadingStatus.textContent = 'جاري تحميل المجسم ثلاثي الأبعاد (.obj)...';
+              progressBar.style.width = '55%';
+
+              const objLoader = new OBJLoader(manager);
+              objLoader.setMaterials(materials);
+
+              objLoader.load(
+                OBJ_URL,
+                (loadedObj) => {
+                  try {
+                    progressBar.style.width = '90%';
+
+                    const rawBox = new THREE.Box3().setFromObject(loadedObj);
+                    if (rawBox.isEmpty()) {
+                      throw new Error('ملف المجسم فارغ ولا يحتوي على عناصر هندسية صالحة.');
+                    }
+
+                    const rawCenter = rawBox.getCenter(new THREE.Vector3());
+                    loadedObj.position.set(-rawCenter.x, -rawBox.min.y, -rawCenter.z);
+                    loadedObj.updateMatrixWorld(true);
+
+                    globalBounds = new THREE.Box3().setFromObject(loadedObj);
+
+                    allMeshes = [];
+                    roomFloorMeshes = [];
+                    roomsByApt = {};
+
+                    loadedObj.traverse((child) => {
+                      if (!child.isMesh) return;
+                      child.castShadow = true;
+                      child.receiveShadow = true;
+
+                      const lowerName = (child.name || '').toLowerCase();
+                      const isColumnOrConcrete =
+                        /_s_column|\bcolumn\b|flight|landing|_s_roof/i.test(lowerName);
+                      const isRoof = /_s_roof\b/i.test(lowerName);
+                      const isBaseSlab = /^mesh\d+\s+model$/i.test(lowerName);
+                      const roomFloor = detectRoomFloorInfo(child.name);
+                      const ownership = detectOwnerUnit(child.name);
+
+                      child.userData.ownerUnit = ownership.ownerUnit;
+                      child.userData.isShared = ownership.isShared;
+
+                      if (isRoof) {
+                        child.userData.isRoof = true;
+                        child.visible = false;
+                      }
+
+                      // تصنيف الجدران والأعمدة والدرج كحواجز تصادم حقيقية (مع استثناء بلاطة الأساس المسطحة فقط)
+                      child.userData.isCollider = !isRoof && !roomFloor && !isBaseSlab;
+
+                      if (roomFloor) {
+                        child.userData.isRoomFloor = true;
+                        child.userData.floorApt = roomFloor.aptId;
+                        child.userData.roomInfo = {
+                          aptId: roomFloor.aptId,
+                          arabicName: roomFloor.arabicName,
+                        };
+                        child.position.y += 0.008;
+                        roomFloorMeshes.push(child);
+
+                        const rBox = new THREE.Box3().setFromObject(child);
+                        const rSize = rBox.getSize(new THREE.Vector3());
+                        const rCenter = rBox.getCenter(new THREE.Vector3());
+                        const anchorPt = findFloorInteriorAnchor(child, rCenter);
+                        const netArea = computeFloorSurfaceArea(child);
+
+                        if (!roomsByApt[roomFloor.aptId]) roomsByApt[roomFloor.aptId] = [];
+                        roomsByApt[roomFloor.aptId].push({
+                          mesh: child,
+                          aptId: roomFloor.aptId,
+                          arabicName: roomFloor.arabicName,
+                          lengthM: Math.max(rSize.x, rSize.z),
+                          widthM: Math.min(rSize.x, rSize.z),
+                          netArea: netArea > 0.1 ? netArea : rSize.x * rSize.z,
+                          center: anchorPt,
+                          safeEyePos: new THREE.Vector3(anchorPt.x, EYE_HEIGHT, anchorPt.z),
+                        });
+                      }
+
+                      // استنساخ الخامة لكل عنصر لضمان شفافية مستقلة وتلوين مزدوج للأرضيات
+                      const cloneMeshMaterial = (srcMat) => {
+                        const mat = srcMat
+                          ? srcMat.clone()
+                          : new THREE.MeshPhongMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide });
+                        mat.side = THREE.DoubleSide;
+                        if (roomFloor) {
+                          mat.polygonOffset = true;
+                          mat.polygonOffsetFactor = -1;
+                          mat.polygonOffsetUnits = -1;
+
+                          // تهدئة ألوان غرف SketchUp/MTL الفاقعة بدرجة بسيطة لإحساس معماري هادئ ومريح
+                          const hsl = { h: 0, s: 0, l: 0 };
+                          mat.color.getHSL(hsl);
+                          mat.color.setHSL(
+                            hsl.h,
+                            hsl.s * 0.52,
+                            Math.min(0.84, hsl.l + (1 - hsl.l) * 0.34)
+                          );
+                        }
+
+                        // تصحيح لون الأعمدة والبيتون لرمادي صافي بدون أي اصفرار
+                        if (isColumnOrConcrete || /concrete/i.test(mat.name || '')) {
+                          mat.color.setHex(CONCRETE_GRAY_HEX);
+                        }
+
+                        materialSnapshots.set(mat, {
+                          origColor: mat.color.clone(),
+                          origOpacity: typeof mat.opacity === 'number' ? mat.opacity : 1,
+                          origTransparent: Boolean(mat.transparent),
+                        });
+                        return mat;
+                      };
+
+                      if (Array.isArray(child.material)) {
+                        child.material = child.material.map(cloneMeshMaterial);
+                      } else {
+                        child.material = cloneMeshMaterial(child.material);
+                      }
+
+                      allMeshes.push(child);
+                    });
+
+                    modelGroup = loadedObj;
+                    scene.add(modelGroup);
+
+                    buildWallSegments();
+                    applyIsolationAndFloorColors('all');
+                    rebuildRoomCardsAndSummary('all');
+                    syncRoofVisibility();
+
+                    const viewBox = getSelectionBounds('all');
+                    const center = viewBox.getCenter(new THREE.Vector3());
+                    const sphere = viewBox.getBoundingSphere(new THREE.Sphere());
+                    const dist = Math.max(sphere.radius * 1.72, 10);
+                    camera.position.set(center.x + dist * 0.62, center.y + dist * 0.66, center.z + dist * 0.78);
+                    controls.target.copy(center);
+                    controls.update();
+
+                    progressBar.style.width = '100%';
+                    hideLoading();
+                  } catch (parseErr) {
+                    console.error('Error initializing loaded OBJ:', parseErr);
+                    showError('حدث خطأ أثناء معالجة المجسم: ' + (parseErr?.message || parseErr));
+                  }
+                },
+                (xhr) => {
+                  if (xhr.lengthComputable && xhr.total > 0) {
+                    const pct = 55 + Math.round((xhr.loaded / xhr.total) * 35);
+                    progressBar.style.width = pct + '%';
+                  }
+                },
+                (objErr) => {
+                  console.error('OBJLoader error:', objErr);
+                  showError('فشل تحميل ملف المجسم (/projects/models/first_project.obj).');
+                }
+              );
+            } catch (mtlParseErr) {
+              console.error('MTL processing error:', mtlParseErr);
+              showError('حدث خطأ أثناء تهيئة خامات المجسم: ' + (mtlParseErr?.message || mtlParseErr));
+            }
+          },
+          undefined,
+          (mtlErr) => {
+            console.error('MTLLoader error:', mtlErr);
+            showError('فشل تحميل ملف الخامات (/projects/models/first_project.mtl).');
+          }
+        );
+      } catch (err) {
+        console.error('Unexpected viewer error:', err);
+        showError('حدث خطأ غير متوقع: ' + (err?.message || err));
+      }
+    }
+
+    loadSketchUpModel();
+  </script>
+</body>
+</html>

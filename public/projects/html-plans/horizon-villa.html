@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>فيلا الأفق الذكية - مخطط HTML تفاعلي</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      background: radial-gradient(circle at top right, #0f172a, #020617);
+      color: #f8fafc;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .scene {
+      perspective: 1200px;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .villa-stage {
+      width: 580px;
+      height: 420px;
+      position: relative;
+      transform-style: preserve-3d;
+      transform: rotateX(55deg) rotateZ(-36deg);
+      transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .base-plate {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(30,41,59,0.95), rgba(15,23,42,0.98));
+      border: 2px solid rgba(56,189,248,0.45);
+      border-radius: 18px;
+      box-shadow: 0 35px 80px rgba(0,0,0,0.65);
+    }
+    .zone {
+      position: absolute;
+      border-radius: 12px;
+      border: 2px solid rgba(255,255,255,0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+      transform: translateZ(26px);
+      transition: all 0.35s ease;
+      box-shadow: 0 18px 30px rgba(2,6,23,0.45);
+      text-align: center;
+      padding: 8px;
+    }
+    .zone:hover, .zone.active {
+      transform: translateZ(56px) scale(1.03);
+      border-color: #38bdf8;
+      box-shadow: 0 24px 45px rgba(14,165,233,0.45);
+    }
+    .z1 { top: 28px; right: 28px; width: 250px; height: 170px; background: rgba(14,165,233,0.28); }
+    .z2 { top: 28px; left: 28px; width: 250px; height: 170px; background: rgba(16,185,129,0.28); }
+    .z3 { bottom: 28px; right: 28px; width: 250px; height: 170px; background: rgba(139,92,246,0.28); }
+    .z4 { bottom: 28px; left: 28px; width: 250px; height: 170px; background: rgba(6,182,212,0.34); }
+    .hud {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 10px 14px;
+      border-radius: 18px;
+      z-index: 20;
+    }
+    .hud button {
+      background: rgba(255,255,255,0.08);
+      color: #e2e8f0;
+      border: 1px solid rgba(255,255,255,0.12);
+      padding: 8px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 13px;
+      transition: all 0.2s;
+    }
+    .hud button:hover, .hud button.active {
+      background: #0ea5e9;
+      color: #fff;
+      border-color: #38bdf8;
+    }
+    .info-card {
+      position: fixed;
+      bottom: 92px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15,23,42,0.8);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(56,189,248,0.35);
+      padding: 10px 20px;
+      border-radius: 14px;
+      font-size: 14px;
+      color: #e0f2fe;
+    }
+  </style>
+</head>
+<body>
+  <div class="scene">
+    <div class="villa-stage" id="stage">
+      <div class="base-plate"></div>
+      <div class="zone z1" data-zone="apt1" onclick="selectZone('apt1', 'جناح الاستقبال والمجلس - 110 م²')">جناح الاستقبال<br/>(apt1)</div>
+      <div class="zone z2" data-zone="apt2" onclick="selectZone('apt2', 'الجناح العائلي والمطبخ المفتوح - 95 م²')">الجناح العائلي<br/>(apt2)</div>
+      <div class="zone z3" data-zone="apt3" onclick="selectZone('apt3', 'الجناح الرئيسي العلوي - 140 م²')">الجناح الرئيسي<br/>(apt3)</div>
+      <div class="zone z4" data-zone="apt4" onclick="selectZone('apt4', 'الحديقة والمسبح الخارجي - 160 م²')">الحديقة والمسبح<br/>(apt4)</div>
+    </div>
+  </div>
+  <div class="info-card" id="info">اسحب للتدوير أو اختر قسماً لاستعراض تفاصيله (ملف HTML تفاعلي مستقل)</div>
+  <div class="hud">
+    <button onclick="setView(55, -36)">منظور 3D</button>
+    <button onclick="setView(0, 0)">مسقط علوي 2D</button>
+    <button onclick="setView(70, 25)">زاوية جانبية</button>
+    <button onclick="selectZone('apt1', 'جناح الاستقبال والمجلس - 110 م²')">apt1</button>
+    <button onclick="selectZone('apt2', 'الجناح العائلي والمطبخ المفتوح - 95 م²')">apt2</button>
+    <button onclick="selectZone('apt3', 'الجناح الرئيسي العلوي - 140 م²')">apt3</button>
+    <button onclick="selectZone('apt4', 'الحديقة والمسبح الخارجي - 160 م²')">apt4</button>
+  </div>
+  <script>
+    let rx = 55, rz = -36, dragging = false, lx = 0, ly = 0;
+    const stage = document.getElementById('stage');
+    const info = document.getElementById('info');
+    function applyTransform() {
+      stage.style.transform = `rotateX(${rx}deg) rotateZ(${rz}deg)`;
+    }
+    function setView(x, z) {
+      rx = x; rz = z; applyTransform();
+    }
+    function selectZone(id, text) {
+      document.querySelectorAll('.zone').forEach(el => {
+        el.classList.toggle('active', el.dataset.zone === id);
+      });
+      info.textContent = text;
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.hud') || e.target.closest('.zone')) return;
+      dragging = true; lx = e.clientX; ly = e.clientY;
+    });
+    document.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      rz += (e.clientX - lx) * 0.35;
+      rx = Math.max(0, Math.min(80, rx - (e.clientY - ly) * 0.35));
+      lx = e.clientX; ly = e.clientY;
+      applyTransform();
+    });
+    document.addEventListener('pointerup', () => { dragging = false; });
+  </script>
+</body>
+</html>

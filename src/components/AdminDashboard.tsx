@@ -1,0 +1,1301 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowDown,
+  ArrowUp,
+  Box,
+  CheckCircle2,
+  Download,
+  Edit3,
+  Eye,
+  EyeOff,
+  FileCode2,
+  FolderUp,
+  HardDrive,
+  KeyRound,
+  Lock,
+  LogOut,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { ApartmentStatus, ApartmentUnit, PlanViewerType, ProjectPlan } from '@/types/project';
+import {
+  checkDiskWritable,
+  deleteProject,
+  downloadProjectsJson,
+  getAdminPassword,
+  loadAllProjects,
+  reorderProjects,
+  resetBrowserOverrides,
+  saveProject,
+  setAdminPassword,
+} from '@/lib/projectsStore';
+import {
+  extractFilesFromDataTransfer,
+  extractObjGroups,
+  formatApartmentArabicLabel,
+  parseApartmentsInput,
+  parseFolderOrFiles,
+} from '@/lib/fileParser';
+import { ResolvedImage } from '@/components/ResolvedImage';
+import { useTheme } from '@/components/ThemeProvider';
+
+const PRESET_THUMBNAILS = [
+  { label: 'تصميم 1 (أزرق/أخضر)', value: '/projects/thumbnails/palm-tower-a.svg' },
+  { label: 'تصميم 2 (حدائق)', value: '/projects/thumbnails/yasmin-garden.svg' },
+  { label: 'تصميم 3 (بنتهاوس)', value: '/projects/thumbnails/oasis-penthouse.svg' },
+  { label: 'تصميم 4 (فيلا تفاعلية)', value: '/projects/thumbnails/horizon-villa.svg' },
+];
+
+const SESSION_AUTH_KEY = 'arch3d_admin_session_authed_v1';
+
+interface FormState {
+  id: string;
+  name: string;
+  floor: string;
+  description: string;
+  thumbnail: string;
+  viewerType: PlanViewerType;
+  objFile: string;
+  mtlFile: string;
+  htmlFile: string;
+  visible: boolean;
+  apartments: ApartmentUnit[];
+}
+
+function createEmptyForm(): FormState {
+  return {
+    id: '',
+    name: '',
+    floor: 'الدور الأول المتكرر',
+    description: '',
+    thumbnail: '/projects/thumbnails/palm-tower-a.svg',
+    viewerType: 'obj',
+    objFile: '',
+    mtlFile: '',
+    htmlFile: '',
+    visible: true,
+    apartments: [
+      { id: 'apt1', label: 'شقة 1', area: '', rooms: '', status: 'available' },
+      { id: 'apt1d', label: 'شقة 1 - دوبلكس', area: '', rooms: '', status: 'available' },
+      { id: 'apt2', label: 'شقة 2', area: '', rooms: '', status: 'available' },
+      { id: 'apt2d', label: 'شقة 2 - دوبلكس', area: '', rooms: '', status: 'available' },
+      { id: 'apt3', label: 'شقة 3', area: '', rooms: '', status: 'available' },
+      { id: 'apt4', label: 'شقة 4', area: '', rooms: '', status: 'available' },
+    ],
+  };
+}
+
+function slugifyId(name: string): string {
+  const ascii = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (ascii.length >= 3) return `${ascii}-${Date.now().toString(36).slice(-4)}`;
+  return `plan-${Date.now().toString(36)}`;
+}
+
+export function AdminDashboard() {
+  const { theme, toggleTheme } = useTheme();
+
+  // Auth gate state
+  const [authed, setAuthed] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  // Projects state
+  const [projects, setProjects] = useState<ProjectPlan[]>([]);
+  const [diskWritable, setDiskWritable] = useState(false);
+  const [hasOverrides, setHasOverrides] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(
+    null
+  );
+
+  // Editor form state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<FormState>(createEmptyForm);
+  const [quickAptsText, setQuickAptsText] = useState('apt1, apt1d, apt2, apt2d, apt3, apt4');
+  const [detectedObjGroups, setDetectedObjGroups] = useState<string[]>([]);
+
+  // Pending uploaded File blobs
+  const [objFileBlob, setObjFileBlob] = useState<File | undefined>();
+  const [mtlFileBlob, setMtlFileBlob] = useState<File | undefined>();
+  const [htmlFileBlob, setHtmlFileBlob] = useState<File | undefined>();
+  const [thumbnailFileBlob, setThumbnailFileBlob] = useState<File | undefined>();
+  const [textureBlobs, setTextureBlobs] = useState<File[]>([]);
+  const [thumbnailPreviewUrl, setThumbnailPreviewUrl] = useState<string | null>(null);
+
+  // Password change modal/panel
+  const [showPassSettings, setShowPassSettings] = useState(false);
+  const [currPassInput, setCurrPassInput] = useState('');
+  const [newPassInput, setNewPassInput] = useState('');
+  const [confirmPassInput, setConfirmPassInput] = useState('');
+
+  // Delete confirmation
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const formRef = useRef<HTMLDivElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const showToast = useCallback((type: 'success' | 'info' | 'error', text: string) => {
+    setToast({ type, text });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.text === text ? null : prev));
+    }, 4500);
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    setLoading(true);
+    const [loaded, writable] = await Promise.all([loadAllProjects(), checkDiskWritable()]);
+    setProjects(loaded.projects);
+    setHasOverrides(loaded.hasBrowserOverrides);
+    setDiskWritable(writable);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    try {
+      const ok = window.sessionStorage.getItem(SESSION_AUTH_KEY) === '1';
+      setAuthed(ok);
+    } catch {
+      setAuthed(false);
+    }
+    setAuthChecking(false);
+  }, []);
+
+  useEffect(() => {
+    if (authed) {
+      refreshData();
+    }
+  }, [authed, refreshData]);
+
+  useEffect(() => {
+    if (!thumbnailFileBlob) {
+      setThumbnailPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(thumbnailFileBlob);
+    setThumbnailPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [thumbnailFileBlob]);
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const expected = getAdminPassword();
+    if (passwordInput === expected) {
+      setAuthed(true);
+      setAuthError('');
+      setPasswordInput('');
+      try {
+        window.sessionStorage.setItem(SESSION_AUTH_KEY, '1');
+      } catch {
+        // Ignore
+      }
+    } else {
+      setAuthError('كلمة المرور غير صحيحة. يرجى المحاولة مجدداً.');
+    }
+  };
+
+  const handleLogout = () => {
+    setAuthed(false);
+    try {
+      window.sessionStorage.removeItem(SESSION_AUTH_KEY);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    const empty = createEmptyForm();
+    setForm(empty);
+    setQuickAptsText(empty.apartments.map((a) => a.id).join(', '));
+    setObjFileBlob(undefined);
+    setMtlFileBlob(undefined);
+    setHtmlFileBlob(undefined);
+    setThumbnailFileBlob(undefined);
+    setTextureBlobs([]);
+    setDetectedObjGroups([]);
+  };
+
+  const handleFolderOrFilesPicked = async (files: FileList | File[] | null) => {
+    if (!files || files.length === 0) return;
+    const parsed = await parseFolderOrFiles(files);
+
+    if (parsed.suggestedType) {
+      setForm((prev) => ({
+        ...prev,
+        viewerType: parsed.suggestedType!,
+        name: prev.name || parsed.suggestedName,
+      }));
+    }
+
+    if (parsed.objFile) {
+      setObjFileBlob(parsed.objFile);
+      setForm((prev) => ({ ...prev, objFile: parsed.objFile!.name }));
+    }
+    if (parsed.mtlFile) {
+      setMtlFileBlob(parsed.mtlFile);
+      setForm((prev) => ({ ...prev, mtlFile: parsed.mtlFile!.name }));
+    }
+    if (parsed.htmlFile) {
+      setHtmlFileBlob(parsed.htmlFile);
+      setForm((prev) => ({ ...prev, htmlFile: parsed.htmlFile!.name }));
+    }
+    if (parsed.thumbnailFile) {
+      setThumbnailFileBlob(parsed.thumbnailFile);
+    }
+    if (parsed.textureFiles.length > 0) {
+      setTextureBlobs(parsed.textureFiles);
+    }
+
+    setDetectedObjGroups(parsed.detectedGroups);
+
+    const summary: string[] = [];
+    if (parsed.objFile) summary.push(`OBJ (${parsed.objFile.name})`);
+    if (parsed.mtlFile) summary.push(`MTL (${parsed.mtlFile.name})`);
+    if (parsed.htmlFile) summary.push(`HTML (${parsed.htmlFile.name})`);
+    if (parsed.thumbnailFile) summary.push(`صورة الغلاف`);
+    if (parsed.textureFiles.length > 0) summary.push(`${parsed.textureFiles.length} خامات`);
+
+    if (summary.length > 0) {
+      showToast('info', `تم استيراد: ${summary.join(' • ')}`);
+    } else {
+      showToast('error', 'لم يتم العثور على ملفات OBJ/MTL أو HTML صالحة داخل التحديد.');
+    }
+  };
+
+  const handleSingleObjPick = async (file?: File) => {
+    if (!file) return;
+    setObjFileBlob(file);
+    setForm((prev) => ({ ...prev, viewerType: 'obj', objFile: file.name }));
+    const groups = await extractObjGroups(file);
+    setDetectedObjGroups(groups);
+  };
+
+  const applyDetectedGroups = () => {
+    if (detectedObjGroups.length === 0) return;
+    const joined = detectedObjGroups.join(', ');
+    setQuickAptsText(joined);
+    setForm((prev) => ({
+      ...prev,
+      apartments: parseApartmentsInput(joined, prev.apartments),
+    }));
+    showToast('success', `تم تطبيق ${detectedObjGroups.length} شقق مكتشفة من ملف OBJ.`);
+  };
+
+  const handleApplyQuickApartments = () => {
+    const parsed = parseApartmentsInput(quickAptsText, form.apartments);
+    setForm((prev) => ({ ...prev, apartments: parsed }));
+  };
+
+  const handleAddApartmentRow = () => {
+    const nextNum = form.apartments.length + 1;
+    const newUnit: ApartmentUnit = {
+      id: `apt${nextNum}`,
+      label: `شقة ${nextNum}`,
+      area: '',
+      rooms: '',
+      status: 'available',
+    };
+    const next = [...form.apartments, newUnit];
+    setForm((prev) => ({ ...prev, apartments: next }));
+    setQuickAptsText(next.map((a) => a.id).join(', '));
+  };
+
+  const updateApartmentRow = (idx: number, patch: Partial<ApartmentUnit>) => {
+    setForm((prev) => {
+      const next = prev.apartments.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+      return { ...prev, apartments: next };
+    });
+  };
+
+  const removeApartmentRow = (idx: number) => {
+    setForm((prev) => {
+      const next = prev.apartments.filter((_, i) => i !== idx);
+      setQuickAptsText(next.map((a) => a.id).join(', '));
+      return { ...prev, apartments: next };
+    });
+  };
+
+  const handleEditPlan = (plan: ProjectPlan) => {
+    setEditingId(plan.id);
+    setForm({
+      id: plan.id,
+      name: plan.name,
+      floor: plan.floor,
+      description: plan.description,
+      thumbnail: plan.thumbnail,
+      viewerType: plan.viewerType,
+      objFile: plan.objFile ?? '',
+      mtlFile: plan.mtlFile ?? '',
+      htmlFile: plan.htmlFile ?? '',
+      visible: plan.visible,
+      apartments: plan.apartments.map((a) => ({ ...a })),
+    });
+    setQuickAptsText(plan.apartments.map((a) => a.id).join(', '));
+    setObjFileBlob(undefined);
+    setMtlFileBlob(undefined);
+    setHtmlFileBlob(undefined);
+    setThumbnailFileBlob(undefined);
+    setTextureBlobs([]);
+    setDetectedObjGroups([]);
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleSavePlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!form.name.trim()) {
+      showToast('error', 'يرجى إدخال اسم المخطط أو المشروع.');
+      return;
+    }
+
+    if (form.viewerType === 'obj' && !objFileBlob && !form.objFile.trim()) {
+      showToast('error', 'يرجى رفع ملف .obj أو تحديد مساره داخل مجلد public/models.');
+      return;
+    }
+
+    if (form.viewerType === 'html' && !htmlFileBlob && !form.htmlFile.trim()) {
+      showToast('error', 'يرجى رفع ملف .html المستقل أو تحديد مساره.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const now = new Date().toISOString();
+      const existing = editingId ? projects.find((p) => p.id === editingId) : undefined;
+      const planId = editingId || slugifyId(form.name);
+
+      const cleanedApartments = form.apartments
+        .filter((a) => a.id.trim().length > 0)
+        .map((a) => ({
+          ...a,
+          id: a.id.trim(),
+          label: a.label.trim() || formatApartmentArabicLabel(a.id.trim()),
+        }));
+
+      const projectPayload: ProjectPlan = {
+        id: planId,
+        name: form.name.trim(),
+        floor: form.floor.trim() || 'الدور الأول',
+        description: form.description.trim() || 'مخطط معماري تفاعلي ثلاثي الأبعاد.',
+        thumbnail: form.thumbnail || '/projects/thumbnails/palm-tower-a.svg',
+        viewerType: form.viewerType,
+        objFile: form.viewerType === 'obj' ? form.objFile.trim() || undefined : undefined,
+        mtlFile: form.viewerType === 'obj' ? form.mtlFile.trim() || undefined : undefined,
+        textureFiles: existing?.textureFiles,
+        htmlFile: form.viewerType === 'html' ? form.htmlFile.trim() || undefined : undefined,
+        apartments: cleanedApartments,
+        order: existing ? existing.order : projects.length,
+        visible: form.visible,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+
+      const res = await saveProject({
+        project: projectPayload,
+        objFileBlob,
+        mtlFileBlob,
+        htmlFileBlob,
+        thumbnailFileBlob,
+        textureBlobs,
+      });
+
+      setProjects(res.projects);
+      await refreshData();
+      resetForm();
+
+      showToast(
+        'success',
+        res.mode === 'disk'
+          ? 'تم حفظ المخطط وملفاته في مجلد public/projects بنجاح!'
+          : 'تم حفظ المخطط محلياً في المتصفح بنجاح!'
+      );
+    } catch {
+      showToast('error', 'حدث خطأ أثناء حفظ المخطط.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleMove = async (idx: number, direction: -1 | 1) => {
+    const targetIdx = idx + direction;
+    if (targetIdx < 0 || targetIdx >= projects.length) return;
+    const copy = [...projects];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(targetIdx, 0, moved);
+    const orderedIds = copy.map((p) => p.id);
+    setProjects(copy);
+    const res = await reorderProjects(orderedIds);
+    setProjects(res.projects);
+    setHasOverrides(res.mode === 'browser');
+    showToast('success', 'تم تحديث ترتيب المخططات في الصفحة الرئيسية.');
+  };
+
+  const handleToggleVisibility = async (plan: ProjectPlan) => {
+    const updated: ProjectPlan = { ...plan, visible: !plan.visible };
+    const res = await saveProject({ project: updated });
+    setProjects(res.projects);
+    showToast('info', updated.visible ? 'تم إظهار المخطط في المعرض.' : 'تم إخفاء المخطط مؤقتاً.');
+  };
+
+  const handleDeletePlan = async (id: string) => {
+    const res = await deleteProject(id);
+    setProjects(res.projects);
+    setConfirmDeleteId(null);
+    if (editingId === id) resetForm();
+    showToast('success', 'تم حذف المخطط بنجاح.');
+  };
+
+  const handleChangePassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    const expected = getAdminPassword();
+    if (currPassInput !== expected) {
+      showToast('error', 'كلمة المرور الحالية غير صحيحة.');
+      return;
+    }
+    if (newPassInput.trim().length < 4) {
+      showToast('error', 'يرجى إدخال كلمة مرور جديدة من 4 أحرف أو أرقام على الأقل.');
+      return;
+    }
+    if (newPassInput !== confirmPassInput) {
+      showToast('error', 'كلمتا المرور الجديدتان غير متطابقتين.');
+      return;
+    }
+    setAdminPassword(newPassInput);
+    setCurrPassInput('');
+    setNewPassInput('');
+    setConfirmPassInput('');
+    setShowPassSettings(false);
+    showToast('success', 'تم تحديث كلمة مرور لوحة التحكم بنجاح.');
+  };
+
+  const handleResetOverrides = async () => {
+    const list = await resetBrowserOverrides();
+    setProjects(list);
+    setHasOverrides(false);
+    showToast('info', 'تمت استعادة البيانات الافتراضية من مجلد public/projects.');
+  };
+
+  if (authChecking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 dark:bg-[#060b16]">
+        <div className="h-10 w-10 animate-spin rounded-full border-4 border-sky-500/20 border-t-sky-600" />
+      </div>
+    );
+  }
+
+  if (!authed) {
+    return (
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden p-4 arch-grid-bg">
+        <div className="pointer-events-none fixed inset-0 -z-10">
+          <div className="absolute top-1/4 right-1/4 h-96 w-96 rounded-full bg-sky-500/20 blur-[120px]" />
+          <div className="absolute bottom-1/4 left-1/4 h-96 w-96 rounded-full bg-teal-500/15 blur-[120px]" />
+        </div>
+
+        <div className="glass-panel w-full max-w-md rounded-[2rem] p-8 shadow-2xl">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-600 to-teal-600 text-white shadow-lg shadow-sky-600/25">
+            <Lock className="h-7 w-7" />
+          </div>
+
+          <h1 className="mt-5 text-center text-2xl font-extrabold text-slate-900 dark:text-white">
+            لوحة تحكم المخططات
+          </h1>
+          <p className="mt-1.5 text-center text-sm text-slate-500 dark:text-slate-400">
+            منطقة إدارية خاصة — أدخل كلمة المرور للمتابعة
+          </p>
+
+          <form onSubmit={handleLogin} className="mt-6 space-y-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                كلمة المرور
+              </label>
+              <div className="relative">
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="أدخل كلمة المرور..."
+                  autoFocus
+                  className="w-full rounded-2xl border border-slate-200 bg-white/85 px-4 py-3 pl-11 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/15 dark:border-white/15 dark:bg-slate-900/80 dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((v) => !v)}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            {authError && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-300">
+                {authError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full rounded-2xl bg-gradient-to-l from-sky-600 to-teal-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-sky-600/25 transition hover:from-sky-500 hover:to-teal-500"
+            >
+              دخول إلى لوحة الإدارة
+            </button>
+          </form>
+
+          <div className="mt-6 text-center">
+            <Link
+              href="/"
+              className="text-xs font-semibold text-slate-500 underline-offset-4 hover:text-sky-600 hover:underline dark:text-slate-400"
+            >
+              العودة إلى معرض المخططات الرئيسي
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen pb-16 arch-grid-bg">
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-6 left-6 z-50 flex max-w-md items-center gap-2.5 rounded-2xl border border-white/40 bg-slate-900/90 px-4 py-3 text-xs font-bold text-white shadow-2xl backdrop-blur-xl dark:bg-white dark:text-slate-900">
+          <CheckCircle2
+            className={`h-4 w-4 shrink-0 ${
+              toast.type === 'error'
+                ? 'text-rose-400'
+                : toast.type === 'info'
+                ? 'text-sky-400'
+                : 'text-emerald-400'
+            }`}
+          />
+          <span>{toast.text}</span>
+        </div>
+      )}
+
+      {/* Top Admin Header */}
+      <header className="sticky top-0 z-30 border-b border-white/50 bg-white/75 backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/75">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-600 to-teal-600 text-white shadow-md">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold text-slate-900 dark:text-white">
+                إدارة المخططات ثلاثية الأبعاد
+              </h1>
+              <div className="flex items-center gap-2 text-xs">
+                <span
+                  className={`inline-flex items-center gap-1 font-semibold ${
+                    diskWritable
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  <HardDrive className="h-3.5 w-3.5" />
+                  {diskWritable
+                    ? 'حفظ مباشر في مجلد public/projects'
+                    : 'تخزين محلي في المتصفح (LocalStorage + IndexedDB)'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/"
+              className="rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-white dark:border-white/15 dark:bg-slate-900/80 dark:text-slate-200"
+            >
+              معاينة المعرض الرئيسي
+            </Link>
+
+            <button
+              onClick={() => downloadProjectsJson(projects)}
+              className="flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs font-bold text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-300"
+              title="تنزيل ملف projects.json لوضعه في مجلد public/projects عند النشر"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>تصدير projects.json</span>
+            </button>
+
+            <button
+              onClick={() => setShowPassSettings((v) => !v)}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-white dark:border-white/15 dark:bg-slate-900/80 dark:text-slate-200"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>تغيير كلمة المرور</span>
+            </button>
+
+            <button
+              onClick={toggleTheme}
+              className="rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2 text-xs font-bold text-slate-700 dark:border-white/15 dark:bg-slate-900/80 dark:text-slate-200"
+            >
+              {theme === 'dark' ? 'فاتح' : 'داكن'}
+            </button>
+
+            <button
+              onClick={handleLogout}
+              className="flex items-center gap-1.5 rounded-xl bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-500/20 dark:text-rose-300"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>خروج</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-8 px-4 pt-8 sm:px-6 lg:px-8">
+        {/* Password Change Collapsible Panel */}
+        {showPassSettings && (
+          <section className="glass-panel rounded-3xl p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900 dark:text-white">
+                <KeyRound className="h-5 w-5 text-sky-600" />
+                <span>تعديل كلمة مرور لوحة التحكم</span>
+              </h2>
+              <button
+                onClick={() => setShowPassSettings(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-900/5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleChangePassword} className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+              <input
+                type="password"
+                value={currPassInput}
+                onChange={(e) => setCurrPassInput(e.target.value)}
+                placeholder="كلمة المرور الحالية"
+                className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+              />
+              <input
+                type="password"
+                value={newPassInput}
+                onChange={(e) => setNewPassInput(e.target.value)}
+                placeholder="كلمة المرور الجديدة"
+                className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+              />
+              <input
+                type="password"
+                value={confirmPassInput}
+                onChange={(e) => setConfirmPassInput(e.target.value)}
+                placeholder="تأكيد كلمة المرور"
+                className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+              />
+              <button
+                type="submit"
+                className="rounded-2xl bg-sky-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-sky-700"
+              >
+                حفظ كلمة المرور
+              </button>
+            </form>
+          </section>
+        )}
+
+        {/* Add / Edit Plan Form */}
+        <section ref={formRef} className="glass-panel rounded-[2rem] p-6 sm:p-8 shadow-xl">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
+                {editingId ? 'تعديل بيانات المخطط' : 'إضافة مخطط معماري جديد'}
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                ارفع مجلداً كاملاً أو اختر ملفات OBJ + MTL أو ملف HTML مستقل وحدد الشقق التابعة له.
+              </p>
+            </div>
+            {editingId && (
+              <button
+                onClick={resetForm}
+                className="flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>إلغاء التعديل وإضافة جديد</span>
+              </button>
+            )}
+          </div>
+
+          <form onSubmit={handleSavePlan} className="space-y-6">
+            {/* Folder / Drag-and-Drop Importer */}
+            <div
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={async (e) => {
+                e.preventDefault();
+                const files = await extractFilesFromDataTransfer(e.dataTransfer);
+                await handleFolderOrFilesPicked(files);
+              }}
+              className="rounded-3xl border-2 border-dashed border-sky-500/35 bg-sky-500/5 p-5 text-center transition hover:border-sky-500/60"
+            >
+              <FolderUp className="mx-auto h-9 w-9 text-sky-600 dark:text-sky-400" />
+              <p className="mt-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+                اسحب ملفات المخطط أو المجلد هنا — أو اختر مجلداً كاملاً دفعة واحدة
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                يتعرف النظام تلقائياً على ملفات <code className="font-mono">.obj</code> و{' '}
+                <code className="font-mono">.mtl</code> والخامات أو <code className="font-mono">.html</code> وصورة الغلاف ويستخرج أسماء الشقق.
+              </p>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                <input
+                  ref={folderInputRef}
+                  type="file"
+                  multiple
+                  {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+                  onChange={(e) => handleFolderOrFilesPicked(e.target.files)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => folderInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-sky-700"
+                >
+                  <FolderUp className="h-4 w-4" />
+                  <span>رفع مجلد مشروع كامل</span>
+                </button>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-white dark:border-white/15 dark:bg-slate-900/80 dark:text-slate-200">
+                  <Upload className="h-4 w-4" />
+                  <span>رفع ملفات متعددة</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept=".obj,.mtl,.html,.htm,.png,.jpg,.jpeg,.webp,.svg"
+                    onChange={(e) => handleFolderOrFilesPicked(e.target.files)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Viewer Type Toggle + File Pickers */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    نوع المخطط ثلاثي الأبعاد
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-900/5 p-1 dark:bg-white/5">
+                    <button
+                      type="button"
+                      onClick={() => setForm((p) => ({ ...p, viewerType: 'obj' }))}
+                      className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+                        form.viewerType === 'obj'
+                          ? 'bg-sky-600 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Box className="h-4 w-4" />
+                      <span>نموذج OBJ + MTL</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm((p) => ({ ...p, viewerType: 'html' }))}
+                      className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+                        form.viewerType === 'html'
+                          ? 'bg-sky-600 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <FileCode2 className="h-4 w-4" />
+                      <span>ملف HTML مستقل</span>
+                    </button>
+                  </div>
+                </div>
+
+                {form.viewerType === 'obj' ? (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        ملف النموذج (.obj)
+                      </label>
+                      <input
+                        type="text"
+                        value={form.objFile}
+                        onChange={(e) => setForm((p) => ({ ...p, objFile: e.target.value }))}
+                        placeholder="/models/plan.obj"
+                        className="mb-1.5 w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-xs outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                      />
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-sky-600 hover:underline dark:text-sky-400">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>{objFileBlob ? objFileBlob.name : 'اختر ملف .obj من جهازك'}</span>
+                        <input
+                          type="file"
+                          accept=".obj"
+                          onChange={(e) => handleSingleObjPick(e.target.files?.[0])}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        ملف الخامات (.mtl) اختياري
+                      </label>
+                      <input
+                        type="text"
+                        value={form.mtlFile}
+                        onChange={(e) => setForm((p) => ({ ...p, mtlFile: e.target.value }))}
+                        placeholder="/models/plan.mtl"
+                        className="mb-1.5 w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-xs outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                      />
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-sky-600 hover:underline dark:text-sky-400">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>{mtlFileBlob ? mtlFileBlob.name : 'اختر ملف .mtl من جهازك'}</span>
+                        <input
+                          type="file"
+                          accept=".mtl"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              setMtlFileBlob(f);
+                              setForm((p) => ({ ...p, mtlFile: f.name }));
+                            }
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      ملف HTML المستقل
+                    </label>
+                    <input
+                      type="text"
+                      value={form.htmlFile}
+                      onChange={(e) => setForm((p) => ({ ...p, htmlFile: e.target.value }))}
+                      placeholder="/projects/html-plans/plan.html"
+                      className="mb-1.5 w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-xs outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                    />
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-sky-600 hover:underline dark:text-sky-400">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{htmlFileBlob ? htmlFileBlob.name : 'اختر ملف .html من جهازك'}</span>
+                      <input
+                        type="file"
+                        accept=".html,.htm"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) {
+                            setHtmlFileBlob(f);
+                            setForm((p) => ({ ...p, htmlFile: f.name }));
+                          }
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {detectedObjGroups.length > 0 && (
+                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                        <Sparkles className="h-4 w-4" />
+                        تم اكتشاف مجموعات داخل OBJ: {detectedObjGroups.join('، ')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={applyDetectedGroups}
+                        className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                      >
+                        اعتمادها كشقق
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Project Name, Floor, Description, Cover */}
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      اسم المخطط / الكتلة *
+                    </label>
+                    <input
+                      type="text"
+                      value={form.name}
+                      onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                      placeholder="مثال: برج النخيل - الكتلة أ"
+                      required
+                      className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      الطابق
+                    </label>
+                    <input
+                      type="text"
+                      value={form.floor}
+                      onChange={(e) => setForm((p) => ({ ...p, floor: e.target.value }))}
+                      placeholder="مثال: الدور الأول المتكرر"
+                      className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    وصف المخطط
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={form.description}
+                    onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+                    placeholder="وصف مختصر يظهر للعملاء في بطاقة المشروع..."
+                    className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                  />
+                </div>
+
+                {/* Cover image selector */}
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="h-20 w-32 overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 dark:border-white/15">
+                    {thumbnailPreviewUrl ? (
+                      <img
+                        src={thumbnailPreviewUrl}
+                        alt="معاينة الغلاف"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <ResolvedImage
+                        src={form.thumbnail}
+                        alt="معاينة الغلاف"
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex-1 space-y-2">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      صورة الغلاف
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900/5 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-900/10 dark:bg-white/10 dark:text-slate-200">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>رفع صورة غلاف</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) setThumbnailFileBlob(f);
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <select
+                        value={thumbnailFileBlob ? '' : form.thumbnail}
+                        onChange={(e) => {
+                          setThumbnailFileBlob(undefined);
+                          setForm((p) => ({ ...p, thumbnail: e.target.value }));
+                        }}
+                        className="rounded-xl border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs outline-none dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                      >
+                        {PRESET_THUMBNAILS.map((t) => (
+                          <option key={t.value} value={t.value}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Apartments List Editor */}
+            <div className="rounded-3xl border border-slate-200/70 bg-white/50 p-5 dark:border-white/10 dark:bg-white/5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    قائمة الشقق الموجودة في المخطط ({form.apartments.length})
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    استخدم نفس أسماء المجموعات داخل ملف OBJ (مثل: apt1, apt1d, apt2, apt2d, apt3, apt4) لتفعيل التظليل والتركيز التلقائي.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleAddApartmentRow}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600/15 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-600/25 dark:text-sky-300"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>إضافة شقة</span>
+                </button>
+              </div>
+
+              {/* Quick comma-separated input */}
+              <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={quickAptsText}
+                  onChange={(e) => setQuickAptsText(e.target.value)}
+                  placeholder="apt1, apt1d, apt2, apt2d, apt3, apt4"
+                  className="flex-1 rounded-xl border border-slate-200 bg-white/85 px-3.5 py-2 font-mono text-xs outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyQuickApartments}
+                  className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2 text-xs font-bold text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                >
+                  تحديث القائمة من الرموز
+                </button>
+              </div>
+
+              {/* Editable Apartments Grid */}
+              <div className="mt-4 space-y-2">
+                {form.apartments.map((apt, idx) => (
+                  <div
+                    key={`${apt.id}-${idx}`}
+                    className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200/70 bg-white/70 p-2.5 sm:grid-cols-12 dark:border-white/10 dark:bg-slate-900/60"
+                  >
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={apt.id}
+                      onChange={(e) => updateApartmentRow(idx, { id: e.target.value })}
+                      placeholder="apt1"
+                      className="col-span-1 sm:col-span-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      value={apt.label}
+                      onChange={(e) => updateApartmentRow(idx, { label: e.target.value })}
+                      placeholder="اسم الشقة"
+                      className="col-span-1 sm:col-span-3 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      value={apt.area ?? ''}
+                      onChange={(e) => updateApartmentRow(idx, { area: e.target.value })}
+                      placeholder="المساحة (145 م²)"
+                      className="col-span-1 sm:col-span-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      value={apt.rooms ?? ''}
+                      onChange={(e) => updateApartmentRow(idx, { rooms: e.target.value })}
+                      placeholder="الغرف"
+                      className="col-span-1 sm:col-span-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                    />
+                    <select
+                      value={apt.status ?? 'available'}
+                      onChange={(e) =>
+                        updateApartmentRow(idx, { status: e.target.value as ApartmentStatus })
+                      }
+                      className="col-span-1 sm:col-span-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                    >
+                      <option value="available">متاحة</option>
+                      <option value="reserved">محجوزة</option>
+                      <option value="sold">مباعة</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => removeApartmentRow(idx)}
+                      className="col-span-1 flex items-center justify-center rounded-xl text-rose-500 hover:bg-rose-500/10"
+                      title="حذف الشقة"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Form Submit Row */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={form.visible}
+                  onChange={(e) => setForm((p) => ({ ...p, visible: e.target.checked }))}
+                  className="h-4 w-4 rounded accent-sky-600"
+                />
+                <span>إظهار المخطط مباشرة في الصفحة الرئيسية</span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-l from-sky-600 to-teal-600 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-sky-600/25 transition hover:from-sky-500 hover:to-teal-500 disabled:opacity-60"
+              >
+                {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                <span>{editingId ? 'حفظ التعديلات' : 'إضافة وحفظ المخطط'}</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        {/* Existing Plans List (Manage & Reorder) */}
+        <section className="glass-panel rounded-[2rem] p-6 sm:p-8 shadow-xl">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
+                المخططات المعروضة ({projects.length})
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                يمكنك إعادة ترتيب ظهور المخططات في الصفحة الرئيسية أو تعديلها أو حذفها.
+              </p>
+            </div>
+
+            {hasOverrides && (
+              <button
+                onClick={handleResetOverrides}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>إلغاء تعديلات المتصفح والعودة للأصل</span>
+              </button>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="py-12 text-center text-sm text-slate-500">جاري تحميل القائمة...</div>
+          ) : projects.length === 0 ? (
+            <div className="py-12 text-center text-sm text-slate-500">
+              لا توجد مخططات حالياً. أضف أول مخطط من النموذج أعلاه.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {projects.map((plan, idx) => (
+                <div
+                  key={plan.id}
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/70 bg-white/75 p-4 transition hover:border-sky-400/50 sm:flex-row sm:items-center dark:border-white/10 dark:bg-slate-900/65"
+                >
+                  <div className="flex items-center gap-4">
+                    {/* Order Controls */}
+                    <div className="flex flex-col gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => handleMove(idx, -1)}
+                        title="تحريك لأعلى"
+                        className="rounded-lg border border-slate-200 p-1 text-slate-600 transition hover:bg-sky-50 disabled:opacity-30 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/10"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === projects.length - 1}
+                        onClick={() => handleMove(idx, 1)}
+                        title="تحريك لأسفل"
+                        className="rounded-lg border border-slate-200 p-1 text-slate-600 transition hover:bg-sky-50 disabled:opacity-30 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/10"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="h-16 w-24 shrink-0 overflow-hidden rounded-xl bg-slate-900">
+                      <ResolvedImage
+                        src={plan.thumbnail}
+                        alt={plan.name}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                          {plan.name}
+                        </h3>
+                        <span className="rounded-lg bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                          {plan.viewerType === 'html' ? 'HTML' : 'OBJ + MTL'}
+                        </span>
+                        {!plan.visible && (
+                          <span className="rounded-lg bg-slate-500/15 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                            مخفي
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        {plan.floor} • {plan.apartments.length} شقق
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/viewer/${encodeURIComponent(plan.id)}`}
+                      target="_blank"
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/10"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>معاينة</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleVisibility(plan)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/10"
+                    >
+                      {plan.visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      <span>{plan.visible ? 'إخفاء' : 'إظهار'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleEditPlan(plan)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-500/25 dark:text-sky-300"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span>تعديل</span>
+                    </button>
+
+                    {confirmDeleteId === plan.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePlan(plan.id)}
+                          className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                        >
+                          تأكيد الحذف
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-600 dark:border-white/15 dark:text-slate-300"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(plan.id)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-500/20 dark:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>حذف</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
