@@ -730,14 +730,16 @@ export function AdminDashboard() {
                     ? 'متصل بسحابة Supabase (تخزين دائم ومشترك لجميع المستخدمين)'
                     : diskWritable
                       ? 'حفظ مباشر في مجلد public/projects'
-                      : backendStatus?.supabase.configured &&
-                          (!backendStatus.supabase.schemaReady ||
-                            !backendStatus.supabase.bucketReady)
-                        ? 'مربوط بـ Supabase — يلزم تنفيذ ملف SQL Migration لإنشاء الجدول والمخزن'
-                        : backendStatus?.supabasePublicConfigured &&
-                            !backendStatus?.supabase.configured
-                          ? 'أضف مفتاح SUPABASE_SECRET_KEY في إعدادات الخادم لتفعيل التخزين السحابي'
-                          : 'تخزين محلي في المتصفح (LocalStorage + IndexedDB)'}
+                      : backendStatus?.supabase.error
+                        ? 'مشكلة في إعداد مفاتيح Supabase — راجع صندوق التشخيص أدناه'
+                        : backendStatus?.supabase.configured &&
+                            (!backendStatus.supabase.schemaReady ||
+                              !backendStatus.supabase.bucketReady)
+                          ? 'مربوط بـ Supabase — يلزم تنفيذ ملف SQL Migration لإنشاء الجدول والمخزن'
+                          : backendStatus?.supabasePublicConfigured &&
+                              !backendStatus?.supabase.configured
+                            ? 'أضف مفتاح SUPABASE_SECRET_KEY في إعدادات الخادم لتفعيل التخزين السحابي'
+                            : 'تخزين محلي في المتصفح (LocalStorage + IndexedDB)'}
                 </span>
               </div>
             </div>
@@ -787,6 +789,111 @@ export function AdminDashboard() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-8 px-4 pt-8 sm:px-6 lg:px-8">
+        {/* Live Supabase Connection Diagnostics Banner (shown only until Supabase cloud mode is active) */}
+        {backendStatus && backendStatus.storageMode !== 'supabase' && (
+          <section className="rounded-3xl border border-amber-500/35 bg-amber-500/10 p-5 text-xs shadow-lg dark:border-amber-400/25 dark:bg-amber-950/30">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-extrabold text-amber-800 dark:text-amber-300">
+                تشخيص ربط قاعدة بيانات Supabase (غير مكتمل بعد في هذه البيئة)
+              </h2>
+              <button
+                type="button"
+                onClick={refreshData}
+                className="inline-flex items-center gap-1 rounded-xl border border-amber-500/35 bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-500/25 dark:text-amber-200"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>إعادة الفحص الآن</span>
+              </button>
+            </div>
+
+            {backendStatus.apiError ? (
+              <p className="mt-2 font-bold text-rose-600 dark:text-rose-400">
+                تعذر الوصول إلى واجهة الخادم (/api/admin/auth): {backendStatus.apiError} — تأكد من نشر التحديثات على Netlify أو استخدام خادم Next.js.
+              </p>
+            ) : (
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-white/15 bg-white/60 px-3 py-2 dark:bg-slate-900/60">
+                  <div className="font-mono text-[10px] text-slate-500">NEXT_PUBLIC_SUPABASE_URL</div>
+                  <div
+                    className={`mt-0.5 font-bold ${
+                      (backendStatus.supabase.urlConfigured ?? backendStatus.supabasePublicConfigured)
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {(backendStatus.supabase.urlConfigured ?? backendStatus.supabasePublicConfigured)
+                      ? '✓ مضبوط'
+                      : '✗ مفقود'}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/15 bg-white/60 px-3 py-2 dark:bg-slate-900/60">
+                  <div className="font-mono text-[10px] text-slate-500">NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</div>
+                  <div
+                    className={`mt-0.5 font-bold ${
+                      (backendStatus.supabase.publishableConfigured ??
+                        backendStatus.supabasePublicConfigured)
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {(backendStatus.supabase.publishableConfigured ??
+                      backendStatus.supabasePublicConfigured)
+                      ? '✓ مضبوط'
+                      : '✗ مفقود'}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/15 bg-white/60 px-3 py-2 dark:bg-slate-900/60">
+                  <div className="font-mono text-[10px] text-slate-500">SUPABASE_SECRET_KEY</div>
+                  <div
+                    className={`mt-0.5 font-bold ${
+                      backendStatus.supabase.configured && backendStatus.supabase.adminPrivilegeOk !== false
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {backendStatus.supabase.configured && backendStatus.supabase.adminPrivilegeOk !== false
+                      ? '✓ مضبوط وصالح'
+                      : backendStatus.supabase.configured
+                        ? '✗ مفتاح غير إداري (ليس Secret Key)'
+                        : '✗ مفقود أو غير صالح'}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/15 bg-white/60 px-3 py-2 dark:bg-slate-900/60">
+                  <div className="font-mono text-[10px] text-slate-500">الجداول + حاوية Storage</div>
+                  <div
+                    className={`mt-0.5 font-bold ${
+                      backendStatus.supabase.schemaReady && backendStatus.supabase.bucketReady
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {backendStatus.supabase.schemaReady && backendStatus.supabase.bucketReady
+                      ? '✓ جاهز'
+                      : 'بانتظار إكمال المفتاح أو SQL'}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {backendStatus.supabase.error && (
+              <p className="mt-2.5 rounded-xl bg-rose-500/10 px-3 py-2 font-bold text-rose-700 dark:text-rose-300">
+                السبب المكتشف: {backendStatus.supabase.error}
+              </p>
+            )}
+
+            {!backendStatus.supabasePublicConfigured && (
+              <p className="mt-2 text-slate-700 dark:text-slate-300">
+                ملاحظة: إذا كنت على Netlify وأضفت المتغيرات الآن، اضغط في Netlify على{' '}
+                <strong dir="ltr">Deploys → Trigger deploy → Clear cache and deploy site</strong>{' '}
+                لأن قيم <code dir="ltr">NEXT_PUBLIC_*</code> لا تُقرأ إلا أثناء عملية البناء.
+              </p>
+            )}
+          </section>
+        )}
+
         {/* Password Change Collapsible Panel */}
         {showPassSettings && (
           <section className="glass-panel rounded-3xl p-6 shadow-xl">

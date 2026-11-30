@@ -23,16 +23,22 @@ export interface ProjectRow {
 
 let cachedPublicClient: SupabaseClient | null | undefined;
 
+function cleanEnvValue(raw?: string): string {
+  return (raw ?? '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
 export function getSupabaseUrl(): string {
-  return (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim();
+  return cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL);
 }
 
 export function getSupabasePublishableKey(): string {
-  return (
+  return cleanEnvValue(
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
-    ''
-  ).trim();
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
 }
 
 export function isSupabasePublicConfigured(): boolean {

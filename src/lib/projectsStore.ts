@@ -42,10 +42,15 @@ export interface BackendStorageStatus {
   writable: boolean;
   diskWritable: boolean;
   supabasePublicConfigured: boolean;
+  apiError?: string;
   supabase: {
     configured: boolean;
+    urlConfigured?: boolean;
+    publishableConfigured?: boolean;
+    secretConfigured?: boolean;
     schemaReady: boolean;
     bucketReady: boolean;
+    adminPrivilegeOk?: boolean;
     error?: string;
   };
   authorized?: boolean;
@@ -219,6 +224,7 @@ export async function checkBackendStorageStatus(
   adminPassword?: string
 ): Promise<BackendStorageStatus> {
   const pwd = adminPassword ?? getAdminPassword();
+  let apiError: string | undefined;
   try {
     const res = await fetch('/api/admin/auth', {
       method: 'GET',
@@ -228,8 +234,9 @@ export async function checkBackendStorageStatus(
     if (res.ok) {
       return (await res.json()) as BackendStorageStatus;
     }
-  } catch {
-    // Fallback below
+    apiError = `HTTP ${res.status}`;
+  } catch (err) {
+    apiError = err instanceof Error ? err.message : 'تعذر الوصول إلى الخادم';
   }
 
   return {
@@ -237,6 +244,7 @@ export async function checkBackendStorageStatus(
     writable: false,
     diskWritable: false,
     supabasePublicConfigured: isSupabasePublicConfigured(),
+    apiError,
     supabase: {
       configured: false,
       schemaReady: false,

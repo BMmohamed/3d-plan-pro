@@ -9,12 +9,17 @@ const ADMIN_PASSWORD_SETTING_KEY = 'admin_password_hash';
 
 let cachedAdminClient: SupabaseClient | null | undefined;
 
+function cleanEnvValue(raw?: string): string {
+  return (raw ?? '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
 export function getSupabaseSecretKey(): string {
-  return (
-    process.env.SUPABASE_SECRET_KEY ??
-    process.env.SUPABASE_SERVICE_ROLE_KEY ??
-    ''
-  ).trim();
+  return cleanEnvValue(
+    process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY
+  );
 }
 
 export function isSupabaseAdminConfigured(): boolean {
@@ -150,23 +155,57 @@ export async function updateAdminPasswordInSupabase(newPassword: string): Promis
 
 export interface SupabaseHealthStatus {
   configured: boolean;
+  urlConfigured: boolean;
+  publishableConfigured: boolean;
+  secretConfigured: boolean;
   schemaReady: boolean;
   bucketReady: boolean;
+  adminPrivilegeOk: boolean;
   error?: string;
 }
 
 export async function checkSupabaseHealth(): Promise<SupabaseHealthStatus> {
+  const url = getSupabaseUrl();
+  const secretKey = getSupabaseSecretKey();
+  const publishableConfigured = Boolean(
+    cleanEnvValue(
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    )
+  );
+  const urlConfigured = Boolean(url);
+  const secretConfigured = Boolean(secretKey);
+
+  if (secretKey.startsWith('sb_publishable_')) {
+    return {
+      configured: false,
+      urlConfigured,
+      publishableConfigured,
+      secretConfigured: false,
+      schemaReady: false,
+      bucketReady: false,
+      adminPrivilegeOk: false,
+      error:
+        'المفتاح الموضوع في SUPABASE_SECRET_KEY يبدأ بـ sb_publishable_ وهذا مفتاح عام! الصق Secret Key (يبدأ بـ sb_secret_ أو service_role).',
+    };
+  }
+
   const adminClient = getSupabaseAdminClient();
   if (!adminClient) {
     return {
       configured: false,
+      urlConfigured,
+      publishableConfigured,
+      secretConfigured,
       schemaReady: false,
       bucketReady: false,
+      adminPrivilegeOk: false,
     };
   }
 
   let schemaReady = false;
   let bucketReady = false;
+  let adminPrivilegeOk = false;
   let errorMsg: string | undefined;
 
   try {
@@ -179,6 +218,18 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthStatus> {
       schemaReady = true;
     } else {
       errorMsg = tableErr.message;
+    }
+
+    const { error: privErr } = await adminClient
+      .from('app_settings')
+      .select('key')
+      .limit(1);
+
+    if (!privErr) {
+      adminPrivilegeOk = true;
+    } else if (!errorMsg) {
+      errorMsg =
+        'المفتاح الموضوع في SUPABASE_SECRET_KEY لا يملك صلاحية الإدارة (تأكد أنه Secret Key / service_role وليس anon key).';
     }
 
     const { data: bucketData, error: bucketErr } = await adminClient.storage.getBucket(
@@ -196,8 +247,12 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthStatus> {
 
   return {
     configured: true,
-    schemaReady,
+    urlConfigured,
+    publishableConfigured,
+    secretConfigured,
+    schemaReady: schemaReady && adminPrivilegeOk,
     bucketReady,
+    adminPrivilegeOk,
     error: errorMsg,
   };
 }
