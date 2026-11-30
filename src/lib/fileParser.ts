@@ -9,6 +9,7 @@ export interface ParsedFolderAssets {
   thumbnailFile?: File;
   textureFiles: File[];
   detectedGroups: string[];
+  expectedTextures: string[];
 }
 
 const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.svg'];
@@ -24,31 +25,98 @@ export function stripExtension(filename: string): string {
   return idx >= 0 ? filename.slice(0, idx) : filename;
 }
 
+export function extractFilename(rawPath: string): string {
+  return rawPath.trim().replace(/^["']|["']$/g, '').split('/').pop()?.split('\\').pop() ?? '';
+}
+
 /**
- * Extracts unique `g <name>` and `o <name>` group identifiers from an OBJ text payload.
+ * Extracts texture filenames referenced in an MTL file (map_Kd, map_Bump, etc.).
+ */
+export async function extractMtlTextures(file: File): Promise<string[]> {
+  try {
+    const text = await file.text();
+    const found = new Set<string>();
+    const lines = text.split(/\r?\n/);
+    for (const raw of lines) {
+      const m = raw
+        .trim()
+        .match(/^(?:map_kd|map_ka|map_ks|map_ke|map_d|map_bump|bump|disp|decal)\s+(.+)$/i);
+      if (!m) continue;
+      // Ignore MTL options like -bm 1.0 or -s 1 1 1 and grab the trailing path tokens
+      const tokens = m[1].trim().split(/\s+/);
+      let candidate = tokens[tokens.length - 1] ?? '';
+      // Preserve filenames with spaces if no CLI options start with '-'
+      if (!m[1].trim().startsWith('-')) {
+        candidate = m[1].trim();
+      }
+      const name = extractFilename(candidate);
+      if (name) found.add(name);
+    }
+    return Array.from(found);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Extracts clean apartment/unit identifiers from `g` and `o` declarations inside an OBJ file.
  */
 export async function extractObjGroups(file: File): Promise<string[]> {
   try {
-    // Read up to 25 MB safely for group discovery
     const slice = file.size > 25 * 1024 * 1024 ? file.slice(0, 25 * 1024 * 1024) : file;
     const text = await slice.text();
-    const groups = new Set<string>();
+    const structuredUnits = new Set<string>();
+    const rawGroups = new Set<string>();
+    let hasCore = false;
+
     const lines = text.split(/\r?\n/);
     for (const raw of lines) {
       const line = raw.trim();
-      if (line.startsWith('g ') || line.startsWith('o ')) {
-        const name = line.slice(2).trim().split(/\s+/)[0];
+      if (!line.startsWith('g ') && !line.startsWith('o ')) continue;
+      const tokens = line.slice(2).trim().split(/\s+/).filter(Boolean);
+      for (const tok of tokens) {
+        const lower = tok.toLowerCase();
         if (
-          name &&
-          name.toLowerCase() !== 'default' &&
-          name.toLowerCase() !== 'common_core' &&
-          !name.startsWith('mesh_')
+          lower === 'default' ||
+          lower.startsWith('mesh') ||
+          lower.startsWith('shared_') ||
+          /_s_roof\b|\broof\b|\bceiling\b/.test(lower)
         ) {
-          groups.add(name);
+          continue;
         }
+        if (lower.includes('core') || /^(stair_body|flight|landing)/.test(lower)) {
+          hasCore = true;
+          continue;
+        }
+        if (lower === 'apt_bathroom' || lower === 'apt_kitchen') {
+          structuredUnits.add('apt1');
+          continue;
+        }
+        const aptExact = lower.match(/^(apt\d+d?)$/);
+        if (aptExact) {
+          structuredUnits.add(aptExact[1]);
+          continue;
+        }
+        const aptPref = lower.match(/^(apt\d+d?)_/);
+        if (aptPref) {
+          structuredUnits.add(aptPref[1]);
+          continue;
+        }
+        rawGroups.add(tok);
       }
     }
-    return Array.from(groups);
+
+    if (structuredUnits.size > 0) {
+      const sorted = Array.from(structuredUnits).sort((a, b) =>
+        a.localeCompare(b, 'en', { numeric: true })
+      );
+      if (hasCore) sorted.push('core');
+      return sorted;
+    }
+
+    const fallback = Array.from(rawGroups);
+    if (hasCore) fallback.push('core');
+    return fallback;
   } catch {
     return [];
   }
@@ -80,23 +148,32 @@ export async function parseFolderOrFiles(fileList: FileList | File[]): Promise<P
     }
   }
 
-  // Pick the best thumbnail candidate (prefer explicit cover/thumb names)
+  const expectedTextures = mtlFile ? await extractMtlTextures(mtlFile) : [];
+  const expectedLower = new Set(expectedTextures.map((n) => n.toLowerCase()));
+
+  // Pick a cover thumbnail only from non-MTL images first so material textures are never hijacked
   if (imageCandidates.length > 0) {
-    const preferred = imageCandidates.find((f) =>
+    const nonTextureImages = imageCandidates.filter(
+      (f) => !expectedLower.has(f.name.toLowerCase())
+    );
+    const pool = nonTextureImages.length > 0 ? nonTextureImages : imageCandidates;
+    const explicitCover = pool.find((f) =>
       /thumb|cover|preview|render|plan|صورة|غلاف/i.test(f.name)
     );
-    thumbnailFile = preferred ?? imageCandidates[0];
+    if (explicitCover) {
+      thumbnailFile = explicitCover;
+    } else if (nonTextureImages.length > 0) {
+      thumbnailFile = nonTextureImages[0];
+    }
   }
 
+  // Always preserve every texture image in textureFiles (and anything referenced in MTL)
   const textureFiles = files.filter((f) => {
     const ext = getExtension(f.name);
-    return TEXTURE_EXTS.includes(ext) && f !== thumbnailFile;
+    if (!TEXTURE_EXTS.includes(ext)) return false;
+    if (expectedLower.has(f.name.toLowerCase())) return true;
+    return f !== thumbnailFile;
   });
-
-  // Also include thumbnail in textures if MTL might reference all images
-  if (thumbnailFile && mtlFile) {
-    // Keep separate unless referenced, ThreeViewer URL modifier handles both
-  }
 
   const detectedGroups = objFile ? await extractObjGroups(objFile) : [];
 
@@ -123,6 +200,7 @@ export async function parseFolderOrFiles(fileList: FileList | File[]): Promise<P
     thumbnailFile,
     textureFiles,
     detectedGroups,
+    expectedTextures,
   };
 }
 
@@ -163,11 +241,15 @@ export function parseApartmentsInput(
 }
 
 export function formatApartmentArabicLabel(id: string): string {
+  const lower = id.toLowerCase();
+  if (lower === 'core' || lower === 'common_core') {
+    return 'النواة والدرج';
+  }
   const match = id.match(/^apt(\d+)(d)?$/i);
   if (match) {
     const num = match[1];
     const isDuplex = Boolean(match[2]);
-    return isDuplex ? `شقة ${num} - دوبلكس` : `شقة ${num}`;
+    return isDuplex ? `شقة ${num}D` : `شقة ${num}`;
   }
   return id;
 }

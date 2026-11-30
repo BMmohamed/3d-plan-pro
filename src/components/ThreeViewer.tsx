@@ -7,24 +7,21 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import {
   ArrowRight,
+  BookOpen,
   Box,
-  Compass,
-  Eye,
-  EyeOff,
-  Grid3X3,
+  Download,
+  Home,
   Layers,
+  Map as MapIcon,
+  MapPin,
   Maximize2,
   Minimize2,
-  Moon,
-  RotateCcw,
+  MousePointerClick,
   RotateCw,
-  Sun,
-  ZoomIn,
-  ZoomOut,
+  X,
 } from 'lucide-react';
-import type { ApartmentUnit, ProjectPlan } from '@/types/project';
+import type { ProjectPlan } from '@/types/project';
 import { resolveAssetUrl } from '@/lib/indexedDbAssets';
-import { useTheme } from '@/components/ThemeProvider';
 
 interface ThreeViewerProps {
   project: ProjectPlan;
@@ -32,14 +29,38 @@ interface ThreeViewerProps {
   showBackButton?: boolean;
 }
 
+type CamMode = 'perspective' | 'top90' | 'tour360';
+type BrochureMode = 'closed' | 'compact' | 'expanded' | 'fullscreen';
+
 interface MaterialSnapshot {
-  color: THREE.Color;
-  emissive: THREE.Color;
-  emissiveIntensity: number;
-  opacity: number;
-  transparent: boolean;
-  depthWrite: boolean;
-  wireframe: boolean;
+  origColor: THREE.Color;
+  origOpacity: number;
+  origTransparent: boolean;
+}
+
+interface RoomFloorMeta {
+  aptId: string;
+  rawSuffix: string;
+  arabicName: string;
+}
+
+interface RoomItem {
+  mesh: THREE.Mesh;
+  aptId: string;
+  arabicName: string;
+  lengthM: number;
+  widthM: number;
+  netArea: number;
+  center: THREE.Vector3;
+  safeEyePos: THREE.Vector3;
+}
+
+interface WallSegment2D {
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  mesh: THREE.Mesh;
 }
 
 interface CameraTween {
@@ -49,70 +70,261 @@ interface CameraTween {
   toPos: THREE.Vector3;
   fromTarget: THREE.Vector3;
   toTarget: THREE.Vector3;
+  fromFov: number;
+  toFov: number;
 }
 
-type ViewPreset = 'iso' | 'top' | 'front' | 'side';
-
-function getStatusBadge(status?: ApartmentUnit['status']) {
-  switch (status) {
-    case 'reserved':
-      return { text: 'محجوزة', cls: 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border-amber-500/30' };
-    case 'sold':
-      return { text: 'مباعة', cls: 'bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/30' };
-    default:
-      return { text: 'متاحة', cls: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' };
-  }
+interface TourEntryTween {
+  startTime: number;
+  duration: number;
+  fromPos: THREE.Vector3;
+  toPos: THREE.Vector3;
+  fromQuat: THREE.Quaternion;
+  toQuat: THREE.Quaternion;
+  fromFov: number;
+  toFov: number;
+  roofActivated: boolean;
 }
 
-/**
- * Matches a Three.js object's hierarchy names against configured apartment IDs.
- * Tests exact matches first, then longest-ID prefix/substring matches so `apt1d` won't collide with `apt1`.
- */
-function findMatchingApartmentId(
-  obj: THREE.Object3D,
-  apartments: ApartmentUnit[]
-): string | null {
-  if (apartments.length === 0) return null;
+const EYE_HEIGHT = 1.70;
+const WALK_SPEED = 2.1;
+const COLLISION_RADIUS = 0.40;
+const PERSPECTIVE_FOV = 50;
+const TOUR_FOV = 78;
+const CONCRETE_GRAY_HEX = 0x9ca3af;
 
-  const sortedApts = [...apartments].sort((a, b) => b.id.length - a.id.length);
-  const ancestorNames: string[] = [];
-  let curr: THREE.Object3D | null = obj;
-  while (curr) {
-    if (curr.name) ancestorNames.push(curr.name.toLowerCase());
-    curr = curr.parent;
-  }
+const APT_FLOOR_ZONE_COLORS: Record<string, string> = {
+  apt1: '#93c5fd',
+  apt1d: '#b4b8e8',
+  apt2: '#f2be9b',
+  apt2d: '#e7b4cc',
+  apt3: '#9ed6bd',
+  apt4: '#9cd5d1',
+};
+const FALLBACK_PASTEL_COLORS = ['#93c5fd', '#b4b8e8', '#f2be9b', '#e7b4cc', '#9ed6bd', '#9cd5d1'];
 
-  for (const name of ancestorNames) {
-    for (const apt of sortedApts) {
-      const id = apt.id.toLowerCase();
-      if (name === id) return apt.id;
+const UNIT_SHARED_RULES: Record<string, { exactOrPrefix: string[]; shared: string[] }> = {
+  apt1: {
+    exactOrPrefix: ['apt1', 'apt_bathroom', 'apt_kitchen'],
+    shared: ['shared_apt1_apt2', 'shared_apt1_apt3', 'shared_apt1_core_c'],
+  },
+  apt1d: {
+    exactOrPrefix: ['apt1d', 'group3'],
+    shared: ['shared_apt2_apt1d', 'shared_apt1d_core_d', 'shared_apt1d_core_c', 'shared_apt4_apt1d'],
+  },
+  apt2: {
+    exactOrPrefix: ['apt2'],
+    shared: ['shared_apt1_apt2', 'shared_apt2_apt1d', 'shared_apt2_core_c'],
+  },
+  apt2d: {
+    exactOrPrefix: ['apt2d'],
+    shared: ['shared_apt2d_core_d', 'shared_apt2d_apt4'],
+  },
+  apt3: {
+    exactOrPrefix: ['apt3'],
+    shared: ['shared_apt1_apt3', 'shared_apt3_apt4', 'shared_apt3_core_c'],
+  },
+  apt4: {
+    exactOrPrefix: ['apt4'],
+    shared: ['shared_apt3_apt4', 'shared_apt4_apt1d', 'shared_apt2d_apt4', 'shared_apt4_core_d'],
+  },
+  core: {
+    exactOrPrefix: ['core', 'common_core', 'core_c', 'core_d', 'stair_body', 'flight', 'landing', 'handrail'],
+    shared: [
+      'shared_apt1_core_c',
+      'shared_apt2_core_c',
+      'shared_apt3_core_c',
+      'shared_apt1d_core_d',
+      'shared_apt1d_core_c',
+      'shared_apt2d_core_d',
+      'shared_apt4_core_d',
+    ],
+  },
+};
+
+const BROCHURE_SLIDES = [
+  { page: 1, title: 'الغلاف — مشروع سيتي سويد', short: 'الغلاف', src: '/projects/brochures/city-sweed/page-01.png' },
+  { page: 2, title: 'المشروع والموقع — مدينة الباب', short: 'الموقع', src: '/projects/brochures/city-sweed/page-02.png' },
+  { page: 3, title: 'المواصفات المعتمدة والتشطيبات', short: 'المواصفات', src: '/projects/brochures/city-sweed/page-03.png' },
+  { page: 4, title: 'مخطط الكتلة الأولى (A + B)', short: 'كتلة A+B', src: '/projects/brochures/city-sweed/page-04.png' },
+  { page: 5, title: 'مخطط الكتلة الثانية (C + D)', short: 'كتلة C+D', src: '/projects/brochures/city-sweed/page-05.png' },
+  { page: 6, title: 'قائمة الأسعار — الطابق الأول', short: 'الطابق 1', src: '/projects/brochures/city-sweed/page-06.png' },
+  { page: 7, title: 'قائمة الأسعار — الطابق الثاني', short: 'الطابق 2', src: '/projects/brochures/city-sweed/page-07.png' },
+  { page: 8, title: 'قائمة الأسعار — الطابق الثالث', short: 'الطابق 3', src: '/projects/brochures/city-sweed/page-08.png' },
+  { page: 9, title: 'قائمة الأسعار — الطابق الرابع', short: 'الطابق 4', src: '/projects/brochures/city-sweed/page-09.png' },
+  { page: 10, title: 'قائمة الأسعار — الطابق الخامس', short: 'الطابق 5', src: '/projects/brochures/city-sweed/page-10.png' },
+  { page: 11, title: 'تسهيلات الدفع والتواصل — PRO عقارات', short: 'التواصل', src: '/projects/brochures/city-sweed/page-11.png' },
+];
+
+const ROOM_PATTERN =
+  /^([a-z0-9-]+?)_((?:room|kitchen|bath(?:room)?|wc|corridor|balcon(?:y|ies)?|balocn(?:y|ies)?|salon|living)\d*)$/i;
+
+function translateRoomName(rawSuffix: string): string {
+  const s = rawSuffix.toLowerCase();
+  const numMatch = s.match(/(\d+)$/);
+  const num = numMatch ? Number(numMatch[1]) : null;
+  const idxText = num ? ` ${num + (s.startsWith('bal') ? 1 : 0)}` : s.startsWith('bal') ? ' 1' : '';
+
+  if (s.startsWith('room')) return `غرفة ${num ?? 1}`;
+  if (s.startsWith('kitchen')) return 'مطبخ';
+  if (s.startsWith('bathroom') || s.startsWith('bath')) return 'حمام';
+  if (s.startsWith('wc')) return 'دورة مياه';
+  if (s.startsWith('corridor')) return 'صالة وممر';
+  if (s.startsWith('balcon') || s.startsWith('balocn')) return `بلكون${idxText}`;
+  if (s.startsWith('salon')) return 'صالون';
+  if (s.startsWith('living')) return 'معيشة';
+  return rawSuffix;
+}
+
+function detectRoomFloorInfo(
+  meshName: string,
+  validAptIds: Set<string>
+): RoomFloorMeta | null {
+  const tokens = (meshName || '').split(/\s+/).filter(Boolean);
+  for (const tok of tokens) {
+    const lower = tok.toLowerCase();
+    if (lower === 'apt_bathroom') {
+      return { aptId: 'apt1', rawSuffix: 'bathroom', arabicName: 'حمام' };
     }
-  }
-
-  for (const name of ancestorNames) {
-    for (const apt of sortedApts) {
-      const id = apt.id.toLowerCase();
-      if (
-        name.startsWith(`${id}_`) ||
-        name.startsWith(`${id}-`) ||
-        name.startsWith(`${id}.`) ||
-        name.startsWith(`${id} `) ||
-        name.includes(`_${id}`) ||
-        name.includes(`-${id}`)
-      ) {
-        return apt.id;
+    if (lower === 'apt_kitchen') {
+      return { aptId: 'apt1', rawSuffix: 'kitchen', arabicName: 'مطبخ' };
+    }
+    const m = tok.match(ROOM_PATTERN);
+    if (m) {
+      const aptId = m[1].toLowerCase();
+      const rawSuffix = m[2];
+      if (validAptIds.has(aptId) || APT_FLOOR_ZONE_COLORS[aptId]) {
+        return {
+          aptId,
+          rawSuffix,
+          arabicName: translateRoomName(rawSuffix),
+        };
       }
     }
   }
+  return null;
+}
 
-  for (const name of ancestorNames) {
-    for (const apt of sortedApts) {
-      const id = apt.id.toLowerCase();
-      if (name.includes(id)) return apt.id;
+function detectOwnerUnit(
+  meshName: string,
+  unitIdsDesc: string[]
+): { ownerUnit: string | null; isShared: boolean } {
+  const tokens = (meshName || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.some((t) => t.startsWith('shared_'))) {
+    return { ownerUnit: null, isShared: true };
+  }
+  for (const key of unitIdsDesc) {
+    if (
+      tokens.some(
+        (t) =>
+          t === key ||
+          t.startsWith(`${key}_`) ||
+          t.startsWith(`${key}-`) ||
+          t.startsWith(`${key}.`)
+      )
+    ) {
+      return { ownerUnit: key, isShared: false };
     }
   }
+  if (tokens.some((t) => t === 'apt_bathroom' || t === 'apt_kitchen')) {
+    return { ownerUnit: 'apt1', isShared: false };
+  }
+  if (tokens.some((t) => t === 'group3')) {
+    return { ownerUnit: 'apt1d', isShared: false };
+  }
+  if (tokens.some((t) => t.includes('core') || /^(stair_body|flight|landing|handrail)/.test(t))) {
+    return { ownerUnit: 'core', isShared: false };
+  }
+  return { ownerUnit: null, isShared: false };
+}
 
-  return null;
+function doesMeshMatchFilter(meshName: string, filterKey: string): boolean {
+  if (filterKey === 'all') return true;
+  const key = filterKey.toLowerCase();
+  const tokens = (meshName || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const preset = UNIT_SHARED_RULES[key];
+  const exactOrPrefix = preset ? preset.exactOrPrefix : [key];
+  const shared = preset ? preset.shared : [];
+
+  return tokens.some((tok) => {
+    for (const p of exactOrPrefix) {
+      if (
+        tok === p ||
+        tok.startsWith(`${p}_`) ||
+        tok.startsWith(`${p}-`) ||
+        tok.startsWith(`${p}.`)
+      ) {
+        return true;
+      }
+    }
+    for (const s of shared) {
+      if (tok === s || (tok.startsWith(s) && /^\d*$/.test(tok.slice(s.length)))) {
+        return true;
+      }
+    }
+    // Generic shared_<u1>_<u2> matching by exact underscore token
+    if (tok.startsWith('shared_')) {
+      const parts = tok.split('_');
+      if (parts.includes(key)) return true;
+      if (key === 'core' && parts.some((pt) => pt === 'core' || pt.startsWith('core'))) return true;
+    }
+    return false;
+  });
+}
+
+function findFloorInteriorAnchor(mesh: THREE.Mesh, boxCenter: THREE.Vector3): THREE.Vector3 {
+  const downRay = new THREE.Raycaster(
+    new THREE.Vector3(boxCenter.x, 2.0, boxCenter.z),
+    new THREE.Vector3(0, -1, 0)
+  );
+  if (downRay.intersectObject(mesh, false).length > 0) {
+    return new THREE.Vector3(boxCenter.x, 0.35, boxCenter.z);
+  }
+  const pos = mesh.geometry?.attributes?.position;
+  if (!pos) return new THREE.Vector3(boxCenter.x, 0.35, boxCenter.z);
+  mesh.updateMatrixWorld(true);
+  const v1 = new THREE.Vector3();
+  const v2 = new THREE.Vector3();
+  const v3 = new THREE.Vector3();
+  let bestArea = -1;
+  const bestPt = new THREE.Vector3(boxCenter.x, 0.35, boxCenter.z);
+  for (let i = 0; i + 2 < pos.count; i += 3) {
+    v1.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    v2.fromBufferAttribute(pos, i + 1).applyMatrix4(mesh.matrixWorld);
+    v3.fromBufferAttribute(pos, i + 2).applyMatrix4(mesh.matrixWorld);
+    const triArea = 0.5 * Math.abs((v2.x - v1.x) * (v3.z - v1.z) - (v3.x - v1.x) * (v2.z - v1.z));
+    if (triArea > bestArea) {
+      bestArea = triArea;
+      bestPt.set((v1.x + v2.x + v3.x) / 3, 0.35, (v1.z + v2.z + v3.z) / 3);
+    }
+  }
+  return bestPt;
+}
+
+function computeFloorSurfaceArea(mesh: THREE.Mesh): number {
+  const pos = mesh.geometry?.attributes?.position;
+  if (!pos) return 0;
+  mesh.updateMatrixWorld(true);
+  const v1 = new THREE.Vector3();
+  const v2 = new THREE.Vector3();
+  const v3 = new THREE.Vector3();
+  let sum = 0;
+  for (let i = 0; i + 2 < pos.count; i += 3) {
+    v1.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    v2.fromBufferAttribute(pos, i + 1).applyMatrix4(mesh.matrixWorld);
+    v3.fromBufferAttribute(pos, i + 2).applyMatrix4(mesh.matrixWorld);
+    sum += 0.5 * Math.abs((v2.x - v1.x) * (v3.z - v1.z) - (v3.x - v1.x) * (v2.z - v1.z));
+  }
+  return sum;
+}
+
+async function urlExistsOk(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: 'HEAD' });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export function ThreeViewer({
@@ -120,108 +332,185 @@ export function ThreeViewer({
   onBack,
   showBackButton = true,
 }: ThreeViewerProps) {
-  const { theme, toggleTheme } = useTheme();
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const roomLabelsRef = useRef<HTMLDivElement | null>(null);
+  const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [loading, setLoading] = useState(true);
-  const [loadProgress, setLoadProgress] = useState(0);
+  const [loadStatus, setLoadStatus] = useState('تهيئة الإضاءة النهارية وتحميل الخامات...');
+  const [loadProgress, setLoadProgress] = useState(12);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [selectedAptId, setSelectedAptId] = useState<string | null>(null);
-  const [isolateMode, setIsolateMode] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(false);
-  const [showGrid, setShowGrid] = useState(true);
-  const [wireframeMode, setWireframeMode] = useState(false);
-  const [hudHidden, setHudHidden] = useState(false);
+  const [activeApt, setActiveApt] = useState<string>('all');
+  const [camMode, setCamMode] = useState<CamMode>('perspective');
+  const [awaitingTourPlacement, setAwaitingTourPlacement] = useState(false);
+  const [autoRotateEnabled, setAutoRotateEnabled] = useState(false);
+  const [clickSelectEnabled, setClickSelectEnabled] = useState(true);
+  const [showRoofIn3D, setShowRoofIn3D] = useState(false);
+  const [showRoomLabels, setShowRoomLabels] = useState(true);
+  const [wallCollisionEnabled, setWallCollisionEnabled] = useState(true);
+  const [sunAngle, setSunAngle] = useState(60);
+  const [tourCurrentUnit, setTourCurrentUnit] = useState('جاري التحديد...');
+  const [hasCoreMeshes, setHasCoreMeshes] = useState(false);
+
+  const [minimapForced, setMinimapForced] = useState<boolean | null>(null);
+  const [minimapExpanded, setMinimapExpanded] = useState(false);
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
-  const [matchedGroupIds, setMatchedGroupIds] = useState<string[]>([]);
 
-  // Three.js refs
-  const sceneRef = useRef<THREE.Scene | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const controlsRef = useRef<OrbitControls | null>(null);
-  const modelRootRef = useRef<THREE.Group | null>(null);
-  const gridRef = useRef<THREE.GridHelper | null>(null);
-  const groundPlaneRef = useRef<THREE.Mesh | null>(null);
-  const modelBoundsRef = useRef<{ center: THREE.Vector3; size: THREE.Vector3; radius: number } | null>(null);
-  const tweenRef = useRef<CameraTween | null>(null);
-  const materialSnapshotsRef = useRef<WeakMap<THREE.Material, MaterialSnapshot>>(new WeakMap());
+  const [brochureMode, setBrochureMode] = useState<BrochureMode>('closed');
+  const [brochureIndex, setBrochureIndex] = useState(0);
 
-  const selectedApt = useMemo(
-    () => project.apartments.find((a) => a.id === selectedAptId) ?? null,
-    [project.apartments, selectedAptId]
-  );
+  const [selectedSummary, setSelectedSummary] = useState<{
+    code: string;
+    name: string;
+    subtitle: string;
+    roomsCount: number;
+    grossAreaText: string;
+    netArea: number;
+  } | null>(null);
 
-  const startCameraTween = useCallback((toPos: THREE.Vector3, toTarget: THREE.Vector3, duration = 620) => {
-    const camera = cameraRef.current;
-    const controls = controlsRef.current;
-    if (!camera || !controls) return;
-    tweenRef.current = {
-      startTime: performance.now(),
-      duration,
-      fromPos: camera.position.clone(),
-      toPos: toPos.clone(),
-      fromTarget: controls.target.clone(),
-      toTarget: toTarget.clone(),
+  // Imperative 3D engine state refs for zero-lag 60fps animation
+  const engineRef = useRef<{
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    renderer: THREE.WebGLRenderer;
+    controls: OrbitControls;
+    sunLight: THREE.DirectionalLight;
+    placementRing: THREE.Mesh;
+    skyDome: THREE.Mesh;
+    groundFloor: THREE.Mesh;
+    grid: THREE.GridHelper;
+    allMeshes: THREE.Mesh[];
+    colliderMeshes: THREE.Mesh[];
+    roomFloorMeshes: THREE.Mesh[];
+    roomsByApt: Record<string, RoomItem[]>;
+    globalBounds: THREE.Box3;
+    wallSegments: WallSegment2D[];
+    materialSnapshots: WeakMap<THREE.Material, MaterialSnapshot>;
+    offscreenMapCanvas: HTMLCanvasElement;
+    minimapSnapshotImg: HTMLCanvasElement | null;
+    activeRoomPins: { el: HTMLButtonElement; worldPos: THREE.Vector3 }[];
+    cameraTween: CameraTween | null;
+    tourEntryTween: TourEntryTween | null;
+    tourYaw: number;
+    tourPitch: number;
+    targetYaw: number;
+    targetPitch: number;
+    keysDown: Set<string>;
+    activePadDir: string | null;
+    lastLocX: number;
+    lastLocZ: number;
+    applyIsolation: (aptKey: string) => void;
+    rebuildRooms: (aptKey: string, labelsOn: boolean) => void;
+    setMode: (mode: CamMode) => void;
+    enterTourAtPoint: (pt: THREE.Vector3, lookTarget?: THREE.Vector3 | null) => void;
+    syncRoof: (nextShowRoof?: boolean, nextCamMode?: CamMode, nextPicking?: boolean) => void;
+    drawMinimapBase: () => void;
+    framePerspective: (aptKey: string) => void;
+    frameTop90: (aptKey: string) => void;
+  } | null>(null);
+
+  // Keep live mirror refs for event closures inside animation loop
+  const stateRef = useRef({
+    activeApt: 'all',
+    camMode: 'perspective' as CamMode,
+    awaitingTourPlacement: false,
+    autoRotateEnabled: false,
+    clickSelectEnabled: true,
+    showRoofIn3D: false,
+    showRoomLabels: true,
+    wallCollisionEnabled: true,
+    minimapVisible: false,
+    brochureMode: 'closed' as BrochureMode,
+  });
+
+  const minimapVisible = useMemo(() => {
+    if (brochureMode === 'compact') return false;
+    return minimapForced !== null
+      ? minimapForced
+      : camMode === 'tour360' || awaitingTourPlacement;
+  }, [minimapForced, camMode, awaitingTourPlacement, brochureMode]);
+
+  useEffect(() => {
+    stateRef.current = {
+      activeApt,
+      camMode,
+      awaitingTourPlacement,
+      autoRotateEnabled,
+      clickSelectEnabled,
+      showRoofIn3D,
+      showRoomLabels,
+      wallCollisionEnabled,
+      minimapVisible,
+      brochureMode,
     };
-  }, []);
+  }, [
+    activeApt,
+    camMode,
+    awaitingTourPlacement,
+    autoRotateEnabled,
+    clickSelectEnabled,
+    showRoofIn3D,
+    showRoomLabels,
+    wallCollisionEnabled,
+    minimapVisible,
+    brochureMode,
+  ]);
 
-  const setViewPreset = useCallback(
-    (preset: ViewPreset, customBox?: THREE.Box3) => {
-      const bounds = modelBoundsRef.current;
-      if (!bounds && !customBox) return;
+  const unitMetaMap = useMemo(() => {
+    const map: Record<string, { label: string; grossArea?: string; description: string }> = {};
+    for (const apt of project.apartments) {
+      map[apt.id.toLowerCase()] = {
+        label: apt.label || apt.id,
+        grossArea: apt.area,
+        description: apt.rooms || '',
+      };
+    }
+    if (!map.core) {
+      map.core = { label: 'النواة والدرج', description: 'الدرج والمصاعد والمدخل المشترك' };
+    }
+    return map;
+  }, [project.apartments]);
 
-      let center = bounds ? bounds.center.clone() : new THREE.Vector3();
-      let radius = bounds ? bounds.radius : 12;
+  const unitMetaRef = useRef(unitMetaMap);
+  useEffect(() => {
+    unitMetaRef.current = unitMetaMap;
+  }, [unitMetaMap]);
 
-      if (customBox && !customBox.isEmpty()) {
-        center = customBox.getCenter(new THREE.Vector3());
-        const sphere = customBox.getBoundingSphere(new THREE.Sphere());
-        radius = Math.max(sphere.radius, 3);
-      }
+  const apartmentButtons = useMemo(() => {
+    const list = project.apartments.map((a) => ({
+      id: a.id,
+      label: a.label || a.id,
+    }));
+    const hasCoreListed = list.some((u) => u.id.toLowerCase() === 'core');
+    if (hasCoreMeshes && !hasCoreListed) {
+      list.push({ id: 'core', label: 'النواة والدرج' });
+    }
+    return list;
+  }, [project.apartments, hasCoreMeshes]);
 
-      const dist = Math.max(radius * 2.05, 5.5);
-      let targetPos = new THREE.Vector3();
+  // Sun angle light updater
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    const clamped = Math.max(15, Math.min(165, sunAngle));
+    const rad = THREE.MathUtils.degToRad(clamped);
+    const radius = 64;
+    eng.sunLight.position.set(Math.cos(rad) * radius, Math.max(10, Math.sin(rad) * radius), 24);
+    const noonFactor = Math.sin(rad);
+    eng.sunLight.color.setRGB(1, 0.96 + 0.04 * noonFactor, 0.9 + 0.1 * noonFactor);
+    eng.sunLight.intensity = 1.35 + 0.45 * noonFactor;
+  }, [sunAngle]);
 
-      switch (preset) {
-        case 'top':
-          targetPos = new THREE.Vector3(center.x, center.y + dist * 1.32, center.z + 0.01);
-          break;
-        case 'front':
-          targetPos = new THREE.Vector3(center.x, center.y + dist * 0.25, center.z + dist * 1.15);
-          break;
-        case 'side':
-          targetPos = new THREE.Vector3(center.x + dist * 1.15, center.y + dist * 0.25, center.z);
-          break;
-        case 'iso':
-        default:
-          targetPos = new THREE.Vector3(
-            center.x + dist * 0.72,
-            center.y + dist * 0.78,
-            center.z + dist * 0.85
-          );
-          break;
-      }
+  // Roof sync whenever toggle or camera mode changes
+  useEffect(() => {
+    engineRef.current?.syncRoof(showRoofIn3D, camMode, awaitingTourPlacement);
+  }, [showRoofIn3D, camMode, awaitingTourPlacement]);
 
-      startCameraTween(targetPos, center);
-    },
-    [startCameraTween]
-  );
-
-  const zoomBy = useCallback(
-    (factor: number) => {
-      const camera = cameraRef.current;
-      const controls = controlsRef.current;
-      if (!camera || !controls) return;
-      const offset = camera.position.clone().sub(controls.target);
-      const len = offset.length();
-      const nextLen = THREE.MathUtils.clamp(len * factor, 2.5, 160);
-      offset.setLength(nextLen);
-      startCameraTween(controls.target.clone().add(offset), controls.target.clone(), 280);
-    },
-    [startCameraTween]
-  );
+  // Room labels toggle
+  useEffect(() => {
+    engineRef.current?.rebuildRooms(activeApt, showRoomLabels);
+  }, [activeApt, showRoomLabels]);
 
   const toggleBrowserFullscreen = useCallback(async () => {
     if (typeof document === 'undefined') return;
@@ -234,171 +523,82 @@ export function ThreeViewer({
         setIsBrowserFullscreen(false);
       }
     } catch {
-      // Ignore if fullscreen is blocked
+      // Ignore if blocked
     }
   }, []);
 
   useEffect(() => {
-    const onFsChange = () => {
-      setIsBrowserFullscreen(Boolean(document.fullscreenElement));
-    };
+    const onFsChange = () => setIsBrowserFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Sync theme colors dynamically without reloading the 3D model
+  // Main Three.js setup & model load
   useEffect(() => {
-    const scene = sceneRef.current;
-    const grid = gridRef.current;
-    const ground = groundPlaneRef.current;
-    if (!scene) return;
-
-    const isDark = theme === 'dark';
-    const bgColor = new THREE.Color(isDark ? 0x070d19 : 0xf1f5f9);
-    scene.background = bgColor;
-    scene.fog = new THREE.FogExp2(bgColor.getHex(), isDark ? 0.0085 : 0.007);
-
-    if (grid) {
-      const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
-      mats.forEach((m, idx) => {
-        if (m instanceof THREE.LineBasicMaterial) {
-          m.color.setHex(idx === 0 ? (isDark ? 0x1e3a5f : 0x94a3b8) : (isDark ? 0x0f1f38 : 0xcbd5e1));
-          m.opacity = isDark ? 0.48 : 0.55;
-          m.transparent = true;
-        }
-      });
-    }
-
-    if (ground && ground.material instanceof THREE.ShadowMaterial) {
-      ground.material.opacity = isDark ? 0.35 : 0.14;
-    }
-  }, [theme]);
-
-  // Sync grid visibility
-  useEffect(() => {
-    if (gridRef.current) {
-      gridRef.current.visible = showGrid;
-    }
-  }, [showGrid]);
-
-  // Sync auto-rotate
-  useEffect(() => {
-    if (controlsRef.current) {
-      controlsRef.current.autoRotate = autoRotate;
-      controlsRef.current.autoRotateSpeed = 1.25;
-    }
-  }, [autoRotate]);
-
-  // Apply apartment highlight / isolation + wireframe state
-  useEffect(() => {
-    const root = modelRootRef.current;
-    if (!root) return;
-
-    const snapshots = materialSnapshotsRef.current;
-    const selectedBox = new THREE.Box3();
-    let hasMatchedSelected = false;
-
-    root.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      const aptId = child.userData.apartmentId as string | null | undefined;
-      const isMatch = Boolean(selectedAptId && aptId === selectedAptId);
-      if (isMatch) {
-        hasMatchedSelected = true;
-        selectedBox.expandByObject(child);
-      }
-    });
-
-    root.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      const aptId = child.userData.apartmentId as string | null | undefined;
-      const isSelected = Boolean(selectedAptId && aptId === selectedAptId);
-
-      // Determine visibility
-      if (selectedAptId && hasMatchedSelected && isolateMode) {
-        child.visible = isSelected;
-      } else {
-        child.visible = true;
-      }
-
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      for (const mat of mats) {
-        if (!mat) continue;
-        const snap = snapshots.get(mat);
-        if (!snap) continue;
-
-        if ('wireframe' in mat) {
-          (mat as THREE.MeshStandardMaterial).wireframe = wireframeMode || snap.wireframe;
-        }
-
-        if (!selectedAptId || !hasMatchedSelected) {
-          // Restore default
-          mat.opacity = snap.opacity;
-          mat.transparent = snap.transparent;
-          mat.depthWrite = snap.depthWrite;
-          if ('emissive' in mat && mat.emissive instanceof THREE.Color) {
-            mat.emissive.copy(snap.emissive);
-            (mat as THREE.MeshPhongMaterial).emissiveIntensity = snap.emissiveIntensity;
-          }
-        } else if (isSelected) {
-          mat.opacity = Math.max(snap.opacity, 0.85);
-          mat.transparent = snap.transparent;
-          mat.depthWrite = true;
-          if ('emissive' in mat && mat.emissive instanceof THREE.Color) {
-            mat.emissive.setHex(0x0ea5e9);
-            (mat as THREE.MeshPhongMaterial).emissiveIntensity = 0.22;
-          }
-        } else {
-          // Dim non-selected units gently in Highlight mode
-          mat.transparent = true;
-          mat.opacity = Math.min(snap.opacity, 0.16);
-          mat.depthWrite = false;
-          if ('emissive' in mat && mat.emissive instanceof THREE.Color) {
-            mat.emissive.copy(snap.emissive);
-            (mat as THREE.MeshPhongMaterial).emissiveIntensity = snap.emissiveIntensity;
-          }
-        }
-
-        mat.needsUpdate = true;
-      }
-    });
-
-    if (selectedAptId && hasMatchedSelected && !selectedBox.isEmpty()) {
-      setViewPreset('iso', selectedBox);
-    }
-  }, [selectedAptId, isolateMode, wireframeMode, setViewPreset]);
-
-  // Main Three.js setup & OBJ/MTL loading effect
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
+    const host = hostRef.current;
+    if (!host) return;
 
     let disposed = false;
     const blobUrlsToRevoke: string[] = [];
     let animId = 0;
 
     setLoading(true);
-    setLoadProgress(10);
+    setLoadStatus('تهيئة الإضاءة النهارية وتحميل الخامات...');
+    setLoadProgress(15);
     setErrorMsg(null);
-    setSelectedAptId(null);
-    setMatchedGroupIds([]);
+    setActiveApt('all');
+    setCamMode('perspective');
+    setAwaitingTourPlacement(false);
+    setShowRoofIn3D(false);
 
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
+    const width = host.clientWidth || window.innerWidth;
+    const height = host.clientHeight || window.innerHeight;
 
     const scene = new THREE.Scene();
-    const isDark = document.documentElement.classList.contains('dark');
-    const bgHex = isDark ? 0x070d19 : 0xf1f5f9;
-    scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.FogExp2(bgHex, isDark ? 0.0085 : 0.007);
-    sceneRef.current = scene;
+    scene.background = new THREE.Color(0xeaf5ff);
+    scene.fog = new THREE.FogExp2(0xeaf5ff, 0.0022);
 
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 600);
-    camera.position.set(18, 18, 22);
-    cameraRef.current = camera;
+    // Daylight sky dome
+    const skyGeo = new THREE.SphereGeometry(260, 32, 24);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x60a5fa) },
+        midColor: { value: new THREE.Color(0xbae6fd) },
+        bottomColor: { value: new THREE.Color(0xffffff) },
+      },
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = worldPosition.xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 bottomColor;
+        varying vec3 vWorldPosition;
+        void main() {
+          float h = clamp(normalize(vWorldPosition).y, 0.0, 1.0);
+          vec3 col = mix(bottomColor, midColor, smoothstep(0.0, 0.28, h));
+          col = mix(col, topColor, smoothstep(0.28, 0.9, h));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(skyDome);
+
+    const camera = new THREE.PerspectiveCamera(PERSPECTIVE_FOV, width / height, 0.05, 600);
+    camera.position.set(28, 28, 32);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
+      preserveDrawingBuffer: false,
     });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -406,133 +606,901 @@ export function ThreeViewer({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
-    rendererRef.current = renderer;
+    renderer.toneMappingExposure = 1.08;
+    host.innerHTML = '';
+    host.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.07;
+    controls.dampingFactor = 0.06;
+    controls.rotateSpeed = 0.52;
+    controls.zoomSpeed = 0.65;
+    controls.panSpeed = 0.65;
+    controls.autoRotate = false;
+    controls.autoRotateSpeed = 0.7;
     controls.maxPolarAngle = Math.PI * 0.49;
-    controls.minDistance = 2.5;
-    controls.maxDistance = 160;
-    controlsRef.current = controls;
+    controls.minDistance = 2;
+    controls.maxDistance = 150;
 
-    // Architectural studio lighting
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x64748b, 1.15);
-    hemiLight.position.set(0, 40, 0);
+    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0xe2e8f0, 1.45);
+    hemiLight.position.set(0, 60, 0);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.65);
-    sunLight.position.set(22, 34, 18);
+    const interiorBounceLight = new THREE.AmbientLight(0xffffff, 0.25);
+    scene.add(interiorBounceLight);
+
+    const sunLight = new THREE.DirectionalLight(0xffffff, 1.75);
+    sunLight.position.set(32, 55, 24);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
-    sunLight.shadow.camera.near = 1;
-    sunLight.shadow.camera.far = 110;
-    const d = 28;
-    sunLight.shadow.camera.left = -d;
-    sunLight.shadow.camera.right = d;
-    sunLight.shadow.camera.top = d;
-    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.camera.near = 2;
+    sunLight.shadow.camera.far = 180;
+    const sc = 36;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
     sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.normalBias = 0.02;
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.65);
-    fillLight.position.set(-20, 14, -18);
+    const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.55);
+    fillLight.position.set(-22, 18, -24);
     scene.add(fillLight);
 
-    // Architectural Ground & Grid
-    const grid = new THREE.GridHelper(
-      80,
-      40,
-      isDark ? 0x1e3a5f : 0x94a3b8,
-      isDark ? 0x0f1f38 : 0xcbd5e1
-    );
-    grid.position.y = -0.02;
+    const groundFloorGeo = new THREE.PlaneGeometry(340, 340);
+    const groundFloorMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
+    const groundFloor = new THREE.Mesh(groundFloorGeo, groundFloorMat);
+    groundFloor.rotation.x = -Math.PI / 2;
+    groundFloor.position.y = -0.025;
+    groundFloor.receiveShadow = true;
+    scene.add(groundFloor);
+
+    const grid = new THREE.GridHelper(110, 55, 0xcbd5e1, 0xe2e8f0);
+    grid.position.y = -0.012;
     const gridMats = Array.isArray(grid.material) ? grid.material : [grid.material];
     gridMats.forEach((m) => {
       m.transparent = true;
-      m.opacity = isDark ? 0.48 : 0.55;
+      m.opacity = 0.65;
     });
     scene.add(grid);
-    gridRef.current = grid;
 
-    const groundGeo = new THREE.PlaneGeometry(140, 140);
-    const groundMat = new THREE.ShadowMaterial({ opacity: isDark ? 0.35 : 0.14 });
-    const groundMesh = new THREE.Mesh(groundGeo, groundMat);
-    groundMesh.rotation.x = -Math.PI / 2;
-    groundMesh.position.y = -0.03;
-    groundMesh.receiveShadow = true;
-    scene.add(groundMesh);
-    groundPlaneRef.current = groundMesh;
+    const placementRingGeo = new THREE.RingGeometry(0.32, 0.48, 32);
+    placementRingGeo.rotateX(-Math.PI / 2);
+    const placementRingMat = new THREE.MeshBasicMaterial({
+      color: 0x0284c7,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const placementRing = new THREE.Mesh(placementRingGeo, placementRingMat);
+    placementRing.visible = false;
+    scene.add(placementRing);
 
-    // Cancel camera tween if user grabs controls manually
-    const onControlStart = () => {
-      tweenRef.current = null;
+    const offscreenMapCanvas = document.createElement('canvas');
+    offscreenMapCanvas.width = 280;
+    offscreenMapCanvas.height = 240;
+
+    const eng = {
+      scene,
+      camera,
+      renderer,
+      controls,
+      sunLight,
+      placementRing,
+      skyDome,
+      groundFloor,
+      grid,
+      allMeshes: [] as THREE.Mesh[],
+      colliderMeshes: [] as THREE.Mesh[],
+      roomFloorMeshes: [] as THREE.Mesh[],
+      roomsByApt: {} as Record<string, RoomItem[]>,
+      globalBounds: new THREE.Box3(),
+      wallSegments: [] as WallSegment2D[],
+      materialSnapshots: new WeakMap<THREE.Material, MaterialSnapshot>(),
+      offscreenMapCanvas,
+      minimapSnapshotImg: null as HTMLCanvasElement | null,
+      activeRoomPins: [] as { el: HTMLButtonElement; worldPos: THREE.Vector3 }[],
+      cameraTween: null as CameraTween | null,
+      tourEntryTween: null as TourEntryTween | null,
+      tourYaw: 0,
+      tourPitch: 0,
+      targetYaw: 0,
+      targetPitch: 0,
+      keysDown: new Set<string>(),
+      activePadDir: null as string | null,
+      lastLocX: Infinity,
+      lastLocZ: Infinity,
+      applyIsolation: (() => {}) as (aptKey: string) => void,
+      rebuildRooms: (() => {}) as (aptKey: string, labelsOn: boolean) => void,
+      setMode: (() => {}) as (mode: CamMode) => void,
+      enterTourAtPoint: (() => {}) as (pt: THREE.Vector3, lookTarget?: THREE.Vector3 | null) => void,
+      syncRoof: (() => {}) as (
+        nextShowRoof?: boolean,
+        nextCamMode?: CamMode,
+        nextPicking?: boolean
+      ) => void,
+      drawMinimapBase: () => {},
+      framePerspective: (() => {}) as (aptKey: string) => void,
+      frameTop90: (() => {}) as (aptKey: string) => void,
     };
-    controls.addEventListener('start', onControlStart);
+    engineRef.current = eng;
 
-    // Click-to-select apartment directly on 3D canvas
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    let downX = 0;
-    let downY = 0;
+    const locationRaycaster = new THREE.Raycaster();
+    const pickRaycaster = new THREE.Raycaster();
+    const collisionRaycaster = new THREE.Raycaster();
+    const pickNdc = new THREE.Vector2();
+    const groundPlaneMath = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
-    const onPointerDown = (e: PointerEvent) => {
-      downX = e.clientX;
-      downY = e.clientY;
+    function getSelectionBounds(filterKey: string): THREE.Box3 {
+      const box = new THREE.Box3();
+      for (const m of eng.allMeshes) {
+        if (m.userData.isRoof && !m.visible) continue;
+        if (filterKey === 'all' || m.userData.isSelectedInFilter) {
+          box.expandByObject(m);
+        }
+      }
+      return box.isEmpty() ? eng.globalBounds.clone() : box;
+    }
+
+    function tweenCameraTo(
+      toPos: THREE.Vector3,
+      toTarget: THREE.Vector3,
+      toFov = PERSPECTIVE_FOV,
+      duration = 620
+    ) {
+      eng.cameraTween = {
+        startTime: performance.now(),
+        duration,
+        fromPos: camera.position.clone(),
+        toPos: toPos.clone(),
+        fromTarget: controls.target.clone(),
+        toTarget: toTarget.clone(),
+        fromFov: camera.fov,
+        toFov,
+      };
+    }
+
+    eng.framePerspective = (aptKey: string) => {
+      const box = getSelectionBounds(aptKey);
+      const center = box.getCenter(new THREE.Vector3());
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      const dist = Math.max(sphere.radius * 1.72, 6.5);
+      const targetPos = new THREE.Vector3(
+        center.x + dist * 0.62,
+        center.y + dist * 0.66,
+        center.z + dist * 0.78
+      );
+      controls.enabled = true;
+      controls.maxPolarAngle = Math.PI * 0.49;
+      tweenCameraTo(targetPos, center, PERSPECTIVE_FOV);
     };
 
-    const onPointerUp = (e: PointerEvent) => {
-      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (moved > 6 || !modelRootRef.current) return;
+    eng.frameTop90 = (aptKey: string) => {
+      const box = getSelectionBounds(aptKey);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxSpan = Math.max(size.x, size.z, 8);
+      const height = maxSpan * 1.32;
+      const targetPos = new THREE.Vector3(center.x, center.y + height, center.z + 0.01);
+      controls.enabled = true;
+      controls.maxPolarAngle = Math.PI * 0.49;
+      tweenCameraTo(targetPos, center, 44);
+    };
 
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    function applyTourRotation() {
+      const euler = new THREE.Euler(eng.tourPitch, eng.tourYaw, 0, 'YXZ');
+      camera.quaternion.setFromEuler(euler);
+    }
 
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(modelRootRef.current.children, true);
-      const validHit = hits.find((h) => h.object.visible && h.object.userData.apartmentId);
-      if (validHit) {
-        const hitAptId = validHit.object.userData.apartmentId as string;
-        setSelectedAptId((prev) => (prev === hitAptId ? null : hitAptId));
+    function updateCurrentTourUnit(force = false) {
+      if (stateRef.current.camMode !== 'tour360') return;
+      if (!force && Math.hypot(camera.position.x - eng.lastLocX, camera.position.z - eng.lastLocZ) < 0.08) {
+        return;
+      }
+      eng.lastLocX = camera.position.x;
+      eng.lastLocZ = camera.position.z;
+
+      locationRaycaster.set(
+        new THREE.Vector3(camera.position.x, 1.4, camera.position.z),
+        new THREE.Vector3(0, -1, 0)
+      );
+      const hits = locationRaycaster.intersectObjects(eng.roomFloorMeshes, false);
+      if (hits.length > 0 && hits[0].object.userData.roomInfo) {
+        const { aptId, arabicName } = hits[0].object.userData.roomInfo as {
+          aptId: string;
+          arabicName: string;
+        };
+        const aptName = unitMetaRef.current[aptId]?.label || aptId;
+        setTourCurrentUnit(`${aptName} • ${arabicName}`);
+        return;
+      }
+
+      const coreHits = locationRaycaster.intersectObjects(
+        eng.allMeshes.filter((m) => /core|stair|landing|flight/i.test(m.name || '')),
+        false
+      );
+      if (coreHits.length > 0) {
+        setTourCurrentUnit('النواة والدرج');
+        return;
+      }
+      const curApt = stateRef.current.activeApt;
+      setTourCurrentUnit(
+        curApt !== 'all' && unitMetaRef.current[curApt.toLowerCase()]
+          ? unitMetaRef.current[curApt.toLowerCase()].label
+          : 'الممر الرئيسي / خارج الوحدات'
+      );
+    }
+
+    eng.syncRoof = (
+      nextShowRoof = stateRef.current.showRoofIn3D,
+      nextCamMode = stateRef.current.camMode,
+      nextPicking = stateRef.current.awaitingTourPlacement
+    ) => {
+      const descendingAboveCeiling = Boolean(eng.tourEntryTween && camera.position.y > 2.95);
+      const roofVisible =
+        nextCamMode === 'tour360' && !nextPicking && !descendingAboveCeiling
+          ? true
+          : nextShowRoof;
+      for (const m of eng.allMeshes) {
+        if (m.userData.isRoof) {
+          m.visible = roofVisible;
+        }
       }
     };
 
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    eng.enterTourAtPoint = (point: THREE.Vector3, lookTarget: THREE.Vector3 | null = null) => {
+      eng.placementRing.visible = false;
+      setAwaitingTourPlacement(false);
+      setCamMode('tour360');
+      stateRef.current.camMode = 'tour360';
+      stateRef.current.awaitingTourPlacement = false;
 
-    // Resize handling
+      eng.cameraTween = null;
+      controls.enabled = false;
+      controls.autoRotate = false;
+
+      if (lookTarget) {
+        eng.tourYaw = Math.atan2(point.x - lookTarget.x, point.z - lookTarget.z);
+      } else {
+        eng.tourYaw = Math.atan2(point.x, point.z);
+      }
+      eng.tourPitch = 0;
+      eng.targetYaw = eng.tourYaw;
+      eng.targetPitch = 0;
+
+      const targetPos = new THREE.Vector3(point.x, EYE_HEIGHT, point.z);
+      const targetQuat = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(eng.tourPitch, eng.tourYaw, 0, 'YXZ')
+      );
+
+      eng.tourEntryTween = {
+        startTime: performance.now(),
+        duration: 950,
+        fromPos: camera.position.clone(),
+        toPos: targetPos,
+        fromQuat: camera.quaternion.clone(),
+        toQuat: targetQuat,
+        fromFov: camera.fov,
+        toFov: TOUR_FOV,
+        roofActivated: false,
+      };
+
+      updateCurrentTourUnit(true);
+    };
+
+    eng.setMode = (mode: CamMode) => {
+      if (mode === 'tour360') {
+        setAwaitingTourPlacement(true);
+        if (stateRef.current.camMode === 'tour360') {
+          setCamMode('perspective');
+          eng.framePerspective(stateRef.current.activeApt);
+        }
+        return;
+      }
+
+      setAwaitingTourPlacement(false);
+      eng.placementRing.visible = false;
+      eng.tourEntryTween = null;
+      setCamMode(mode);
+      stateRef.current.camMode = mode;
+      stateRef.current.awaitingTourPlacement = false;
+      eng.syncRoof(stateRef.current.showRoofIn3D, mode, false);
+
+      if (mode === 'perspective') {
+        eng.framePerspective(stateRef.current.activeApt);
+      } else if (mode === 'top90') {
+        eng.frameTop90(stateRef.current.activeApt);
+      }
+    };
+
+    // Dual floor tinting & soft opacity isolation (0.15)
+    eng.applyIsolation = (aptKey: string) => {
+      const isAll = aptKey === 'all';
+      const customColorLookup: Record<string, string> = {};
+      project.apartments.forEach((a, idx) => {
+        const lower = a.id.toLowerCase();
+        customColorLookup[lower] =
+          APT_FLOOR_ZONE_COLORS[lower] ||
+          FALLBACK_PASTEL_COLORS[idx % FALLBACK_PASTEL_COLORS.length];
+      });
+
+      for (const mesh of eng.allMeshes) {
+        const matched = doesMeshMatchFilter(mesh.name || '', aptKey);
+        mesh.userData.isSelectedInFilter = isAll || matched;
+
+        const isRoomFloor = Boolean(mesh.userData.isRoomFloor);
+        const floorApt = (mesh.userData.floorApt as string | undefined)?.toLowerCase();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+        for (const mat of mats) {
+          if (!mat) continue;
+          const snap = eng.materialSnapshots.get(mat);
+          if (!snap) continue;
+
+          if ('color' in mat && mat.color instanceof THREE.Color) {
+            if (isAll && isRoomFloor && floorApt) {
+              const zoneHex = customColorLookup[floorApt] || APT_FLOOR_ZONE_COLORS[floorApt];
+              if (zoneHex) mat.color.set(zoneHex);
+              else mat.color.copy(snap.origColor);
+            } else {
+              mat.color.copy(snap.origColor);
+            }
+          }
+
+          if (isAll || matched) {
+            mat.opacity = snap.origOpacity;
+            mat.transparent = snap.origTransparent;
+            mat.depthWrite = true;
+          } else {
+            mat.opacity = 0.15;
+            mat.transparent = true;
+            mat.depthWrite = false;
+          }
+          mat.needsUpdate = true;
+        }
+      }
+
+      eng.colliderMeshes = eng.allMeshes.filter(
+        (m) => m.userData.isCollider && (isAll || m.userData.isSelectedInFilter)
+      );
+      eng.drawMinimapBase();
+    };
+
+    // Room card pin generator
+    eng.rebuildRooms = (aptKey: string, labelsOn: boolean) => {
+      const layer = roomLabelsRef.current;
+      if (layer) layer.innerHTML = '';
+      eng.activeRoomPins.length = 0;
+
+      const key = aptKey.toLowerCase();
+      const rooms = eng.roomsByApt[key];
+      const info = unitMetaRef.current[key];
+
+      if (!info || aptKey === 'all' || key === 'core') {
+        setSelectedSummary(null);
+        return;
+      }
+
+      const safeRooms = rooms || [];
+      const totalNet = safeRooms.reduce((sum, r) => sum + r.netArea, 0);
+
+      setSelectedSummary({
+        code: aptKey,
+        name: info.label,
+        subtitle: info.description || '',
+        roomsCount: safeRooms.length,
+        grossAreaText: info.grossArea || (totalNet > 0 ? `${Math.round(totalNet * 1.15)} م²` : '—'),
+        netArea: totalNet,
+      });
+
+      if (!labelsOn || !layer) return;
+
+      for (const room of safeRooms) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className =
+          'absolute -translate-x-1/2 -translate-y-full pointer-events-auto rounded-xl border border-white/90 bg-white/88 px-2.5 py-1.5 text-center shadow-lg shadow-sky-900/15 backdrop-blur-md transition hover:scale-105 hover:border-sky-500 hover:bg-white cursor-pointer';
+        card.title = `انقر للدخول بجولة 360° داخل ${room.arabicName}`;
+        card.innerHTML = `
+          <div class="text-[11px] font-extrabold text-slate-900 leading-tight whitespace-nowrap">${room.arabicName}</div>
+          <div class="mt-0.5 flex items-center justify-center gap-1.5 text-[10px] font-semibold text-slate-600 whitespace-nowrap" dir="ltr">
+            <span>${room.lengthM.toFixed(1)}×${room.widthM.toFixed(1)}m</span>
+            <span class="rounded bg-emerald-500/15 px-1 py-0.5 font-bold text-emerald-700">${room.netArea.toFixed(1)} m²</span>
+          </div>
+        `;
+        card.addEventListener('click', (e) => {
+          e.stopPropagation();
+          eng.enterTourAtPoint(room.safeEyePos, new THREE.Vector3(0, EYE_HEIGHT, 0));
+        });
+
+        layer.appendChild(card);
+        eng.activeRoomPins.push({
+          el: card,
+          worldPos: new THREE.Vector3(room.center.x, 0.35, room.center.z),
+        });
+      }
+    };
+
+    function worldToMinimap(x: number, z: number) {
+      const c = eng.offscreenMapCanvas;
+      if (eng.globalBounds.isEmpty()) return { px: c.width / 2, py: c.height / 2 };
+      const sizeX = eng.globalBounds.max.x - eng.globalBounds.min.x || 1;
+      const sizeZ = eng.globalBounds.max.z - eng.globalBounds.min.z || 1;
+      const u = 0.04 + ((x - eng.globalBounds.min.x) / sizeX) * 0.92;
+      const v = 0.04 + ((z - eng.globalBounds.min.z) / sizeZ) * 0.92;
+      return { px: u * c.width, py: v * c.height };
+    }
+
+    eng.drawMinimapBase = () => {
+      if (eng.globalBounds.isEmpty()) return;
+      const c = eng.offscreenMapCanvas;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, c.width, c.height);
+      if (eng.minimapSnapshotImg) {
+        ctx.drawImage(eng.minimapSnapshotImg, 0, 0, c.width, c.height);
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+      }
+
+      if (stateRef.current.activeApt !== 'all') {
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(2, 132, 199, 0.85)';
+        ctx.beginPath();
+        for (const s of eng.wallSegments) {
+          if (!s.mesh.userData.isSelectedInFilter) continue;
+          const p1 = worldToMinimap(s.x1, s.z1);
+          const p2 = worldToMinimap(s.x2, s.z2);
+          ctx.moveTo(p1.px, p1.py);
+          ctx.lineTo(p2.px, p2.py);
+        }
+        ctx.stroke();
+      } else if (!eng.minimapSnapshotImg) {
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = '#64748b';
+        ctx.beginPath();
+        for (const s of eng.wallSegments) {
+          const p1 = worldToMinimap(s.x1, s.z1);
+          const p2 = worldToMinimap(s.x2, s.z2);
+          ctx.moveTo(p1.px, p1.py);
+          ctx.lineTo(p2.px, p2.py);
+        }
+        ctx.stroke();
+      }
+    };
+
+    function renderMinimapFrame() {
+      const mCanvas = minimapCanvasRef.current;
+      if (!mCanvas || !stateRef.current.minimapVisible || eng.globalBounds.isEmpty()) return;
+      const ctx = mCanvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, mCanvas.width, mCanvas.height);
+      ctx.drawImage(eng.offscreenMapCanvas, 0, 0, mCanvas.width, mCanvas.height);
+
+      const pos = worldToMinimap(camera.position.x, camera.position.z);
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      const angle = Math.atan2(forward.z, forward.x);
+
+      ctx.save();
+      ctx.translate(pos.px, pos.py);
+      ctx.rotate(angle);
+      const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 28);
+      grad.addColorStop(0, 'rgba(14, 165, 233, 0.55)');
+      grad.addColorStop(1, 'rgba(14, 165, 233, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 28, -0.52, 0.52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(pos.px, pos.py, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#0284c7';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    }
+
+    function captureTopDownMinimapSnapshot() {
+      if (eng.globalBounds.isEmpty()) return;
+      const sizeX = eng.globalBounds.max.x - eng.globalBounds.min.x || 1;
+      const sizeZ = eng.globalBounds.max.z - eng.globalBounds.min.z || 1;
+      const center = eng.globalBounds.getCenter(new THREE.Vector3());
+
+      // Match 0.92 inner framing around exact globalBounds
+      const halfW = sizeX / 2 / 0.92;
+      const halfH = sizeZ / 2 / 0.92;
+      const orthoCam = new THREE.OrthographicCamera(-halfW, halfW, halfH, -halfH, 0.1, 100);
+      orthoCam.position.set(center.x, 30, center.z);
+      orthoCam.up.set(0, 0, -1);
+      orthoCam.lookAt(center.x, 0, center.z);
+      orthoCam.updateProjectionMatrix();
+
+      const prevBg = scene.background;
+      const prevFog = scene.fog;
+      const prevSky = skyDome.visible;
+      const prevGrid = grid.visible;
+      const prevGround = groundFloor.visible;
+      const prevWidth = host!.clientWidth || window.innerWidth;
+      const prevHeight = host!.clientHeight || window.innerHeight;
+
+      scene.background = new THREE.Color(0xffffff);
+      scene.fog = null;
+      skyDome.visible = false;
+      grid.visible = false;
+      groundFloor.visible = false;
+
+      renderer.setSize(280, 240, false);
+      renderer.render(scene, orthoCam);
+
+      const snap = document.createElement('canvas');
+      snap.width = 280;
+      snap.height = 240;
+      const sctx = snap.getContext('2d');
+      if (sctx) {
+        sctx.drawImage(renderer.domElement, 0, 0, 280, 240);
+        eng.minimapSnapshotImg = snap;
+      }
+
+      scene.background = prevBg;
+      scene.fog = prevFog;
+      skyDome.visible = prevSky;
+      grid.visible = prevGrid;
+      groundFloor.visible = prevGround;
+      renderer.setSize(prevWidth, prevHeight);
+    }
+
+    function buildWallSegments() {
+      eng.wallSegments = [];
+      const v1 = new THREE.Vector3();
+      const v2 = new THREE.Vector3();
+      const v3 = new THREE.Vector3();
+
+      for (const mesh of eng.allMeshes) {
+        mesh.updateMatrixWorld(true);
+        const pos = mesh.geometry?.attributes?.position;
+        if (!pos) continue;
+
+        const matWorld = mesh.matrixWorld;
+        const count = pos.count;
+        for (let i = 0; i + 2 < count; i += 3) {
+          v1.fromBufferAttribute(pos, i).applyMatrix4(matWorld);
+          v2.fromBufferAttribute(pos, i + 1).applyMatrix4(matWorld);
+          v3.fromBufferAttribute(pos, i + 2).applyMatrix4(matWorld);
+
+          const maxY = Math.max(v1.y, v2.y, v3.y);
+          const minY = Math.min(v1.y, v2.y, v3.y);
+          if (maxY < 0.25 || minY > 2.8) continue;
+
+          const edges: [number, number, number, number][] = [
+            [v1.x, v1.z, v2.x, v2.z],
+            [v2.x, v2.z, v3.x, v3.z],
+            [v3.x, v3.z, v1.x, v1.z],
+          ];
+          for (const [x1, z1, x2, z2] of edges) {
+            const lenSq = (x2 - x1) * (x2 - x1) + (z2 - z1) * (z2 - z1);
+            if (lenSq > 0.04) {
+              eng.wallSegments.push({ x1, z1, x2, z2, mesh });
+            }
+          }
+        }
+      }
+      eng.drawMinimapBase();
+    }
+
+    function isAxisBlocked(
+      originX: number,
+      originZ: number,
+      dirX: number,
+      dirZ: number,
+      stepLen: number
+    ): boolean {
+      if (!stateRef.current.wallCollisionEnabled || eng.colliderMeshes.length === 0) return false;
+      const checkHeights = [0.95, 1.48];
+      const baseLen = Math.hypot(dirX, dirZ) || 1;
+      const nx = dirX / baseLen;
+      const nz = dirZ / baseLen;
+      const angles = [0, 0.36, -0.36];
+      const maxCheckDist = stepLen + COLLISION_RADIUS;
+      collisionRaycaster.far = maxCheckDist;
+
+      for (const h of checkHeights) {
+        const origin = new THREE.Vector3(originX, h, originZ);
+        for (const a of angles) {
+          const cosA = Math.cos(a);
+          const sinA = Math.sin(a);
+          const rx = nx * cosA - nz * sinA;
+          const rz = nx * sinA + nz * cosA;
+          collisionRaycaster.set(origin, new THREE.Vector3(rx, 0, rz));
+          const hits = collisionRaycaster.intersectObjects(eng.colliderMeshes, false);
+          if (hits.length > 0 && hits[0].distance < maxCheckDist && hits[0].distance > 0.02) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function stepTourMovement(dt: number) {
+      if (stateRef.current.camMode !== 'tour360') return;
+      const speed = WALK_SPEED * dt;
+      const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(
+        new THREE.Vector3(0, 1, 0),
+        eng.tourYaw
+      );
+      const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(
+        new THREE.Vector3(0, 1, 0),
+        eng.tourYaw
+      );
+
+      let moveX = 0;
+      let moveZ = 0;
+      const kd = eng.keysDown;
+      const pad = eng.activePadDir;
+
+      if (kd.has('KeyW') || kd.has('ArrowUp') || pad === 'forward') {
+        moveX += forward.x * speed;
+        moveZ += forward.z * speed;
+      }
+      if (kd.has('KeyS') || kd.has('ArrowDown') || pad === 'backward') {
+        moveX -= forward.x * speed;
+        moveZ -= forward.z * speed;
+      }
+      if (kd.has('KeyD') || kd.has('ArrowRight') || pad === 'right') {
+        moveX += right.x * speed;
+        moveZ += right.z * speed;
+      }
+      if (kd.has('KeyA') || kd.has('ArrowLeft') || pad === 'left') {
+        moveX -= right.x * speed;
+        moveZ -= right.z * speed;
+      }
+
+      if (Math.abs(moveX) > 1e-5) {
+        if (!isAxisBlocked(camera.position.x, camera.position.z, Math.sign(moveX), 0, Math.abs(moveX))) {
+          camera.position.x += moveX;
+        }
+      }
+      if (Math.abs(moveZ) > 1e-5) {
+        if (!isAxisBlocked(camera.position.x, camera.position.z, 0, Math.sign(moveZ), Math.abs(moveZ))) {
+          camera.position.z += moveZ;
+        }
+      }
+      camera.position.y = EYE_HEIGHT;
+      updateCurrentTourUnit(false);
+    }
+
+    const _projVec = new THREE.Vector3();
+    function updateProjectedRoomCards() {
+      if (eng.activeRoomPins.length === 0 || !stateRef.current.showRoomLabels) return;
+      const w = host!.clientWidth || window.innerWidth;
+      const h = host!.clientHeight || window.innerHeight;
+
+      for (const pin of eng.activeRoomPins) {
+        _projVec.copy(pin.worldPos).project(camera);
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          pin.el.style.display = 'none';
+          continue;
+        }
+        const sx = (_projVec.x * 0.5 + 0.5) * w;
+        const sy = (-_projVec.y * 0.5 + 0.5) * h;
+
+        if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 60) {
+          pin.el.style.display = 'none';
+          continue;
+        }
+
+        pin.el.style.display = 'block';
+        pin.el.style.left = `${sx.toFixed(1)}px`;
+        pin.el.style.top = `${sy.toFixed(1)}px`;
+        const depthOrder = Math.max(1, Math.round((1 - _projVec.z) * 50));
+        pin.el.style.zIndex = String(depthOrder);
+      }
+    }
+
+    function pickFloorPointFromPointer(clientX: number, clientY: number): THREE.Vector3 | null {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pickNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pickNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      pickRaycaster.setFromCamera(pickNdc, camera);
+
+      const floorHits = pickRaycaster.intersectObjects(eng.roomFloorMeshes, false);
+      if (floorHits.length > 0) return floorHits[0].point.clone();
+
+      const planePt = new THREE.Vector3();
+      if (pickRaycaster.ray.intersectPlane(groundPlaneMath, planePt)) return planePt;
+      return null;
+    }
+
+    let tourDragging = false;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+    let orbitDownX = 0;
+    let orbitDownY = 0;
+
+    const onDomPointerDown = (e: PointerEvent) => {
+      orbitDownX = e.clientX;
+      orbitDownY = e.clientY;
+      if (stateRef.current.camMode !== 'tour360') {
+        eng.cameraTween = null;
+        return;
+      }
+      tourDragging = true;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+    };
+
+    const onWindowPointerMove = (e: PointerEvent) => {
+      if (stateRef.current.awaitingTourPlacement && e.target === renderer.domElement) {
+        const pt = pickFloorPointFromPointer(e.clientX, e.clientY);
+        if (pt) {
+          eng.placementRing.position.set(pt.x, 0.05, pt.z);
+          eng.placementRing.visible = true;
+        }
+      } else if (
+        stateRef.current.clickSelectEnabled &&
+        stateRef.current.camMode !== 'tour360' &&
+        e.target === renderer.domElement
+      ) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pickNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pickNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        pickRaycaster.setFromCamera(pickNdc, camera);
+        const hits = pickRaycaster.intersectObjects(eng.allMeshes, false);
+        const match = hits.find(
+          (h) => h.object.visible && h.object.userData.ownerUnit && !h.object.userData.isShared
+        );
+        renderer.domElement.style.cursor = match ? 'pointer' : '';
+      }
+
+      if (!tourDragging || stateRef.current.camMode !== 'tour360') return;
+      const dx = e.clientX - lastPointerX;
+      const dy = e.clientY - lastPointerY;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      eng.targetYaw += dx * 0.0016;
+      eng.targetPitch = THREE.MathUtils.clamp(eng.targetPitch + dy * 0.0014, -1.25, 1.25);
+    };
+
+    const onWindowPointerUp = (e: PointerEvent) => {
+      const moved = Math.hypot(e.clientX - orbitDownX, e.clientY - orbitDownY);
+      if (e.target === renderer.domElement && moved < 6) {
+        if (stateRef.current.awaitingTourPlacement) {
+          const pt = pickFloorPointFromPointer(e.clientX, e.clientY);
+          if (pt) eng.enterTourAtPoint(new THREE.Vector3(pt.x, EYE_HEIGHT, pt.z));
+        } else if (stateRef.current.clickSelectEnabled && stateRef.current.camMode !== 'tour360') {
+          const rect = renderer.domElement.getBoundingClientRect();
+          pickNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          pickNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          pickRaycaster.setFromCamera(pickNdc, camera);
+          const hits = pickRaycaster.intersectObjects(eng.allMeshes, false);
+          const match = hits.find(
+            (h) => h.object.visible && h.object.userData.ownerUnit && !h.object.userData.isShared
+          );
+          if (match) {
+            const owner = match.object.userData.ownerUnit as string;
+            setActiveApt(owner);
+            eng.applyIsolation(owner);
+            eng.rebuildRooms(owner, stateRef.current.showRoomLabels);
+            eng.framePerspective(owner);
+          }
+        }
+      }
+      tourDragging = false;
+      eng.activePadDir = null;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (stateRef.current.brochureMode !== 'closed') {
+        if (e.key === 'Escape') {
+          setBrochureMode((m) =>
+            m === 'fullscreen' ? 'expanded' : m === 'expanded' ? 'compact' : 'closed'
+          );
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          setBrochureIndex((i) => Math.min(BROCHURE_SLIDES.length - 1, i + 1));
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          setBrochureIndex((i) => Math.max(0, i - 1));
+          return;
+        }
+      }
+      if (stateRef.current.camMode === 'tour360') {
+        eng.keysDown.add(e.code);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      eng.keysDown.delete(e.code);
+    };
+
     const handleResize = () => {
-      if (!container || disposed) return;
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
+      if (!host || disposed) return;
+      const w = host.clientWidth || window.innerWidth;
+      const h = host.clientHeight || window.innerHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
+
+    renderer.domElement.addEventListener('pointerdown', onDomPointerDown);
+    window.addEventListener('pointermove', onWindowPointerMove);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', handleResize);
 
-    // Animation loop
+    let prevTime = performance.now();
     const animate = (now: number) => {
       if (disposed) return;
       animId = requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      prevTime = now;
 
-      const tween = tweenRef.current;
-      if (tween) {
-        const elapsed = now - tween.startTime;
-        const t = Math.min(1, elapsed / tween.duration);
-        const eased = 1 - Math.pow(1 - t, 3);
-        camera.position.lerpVectors(tween.fromPos, tween.toPos, eased);
-        controls.target.lerpVectors(tween.fromTarget, tween.toTarget, eased);
-        if (t >= 1) tweenRef.current = null;
+      if (eng.cameraTween) {
+        const tw = eng.cameraTween;
+        const t = Math.min(1, (now - tw.startTime) / tw.duration);
+        const ease = 1 - Math.pow(1 - t, 3);
+        camera.position.lerpVectors(tw.fromPos, tw.toPos, ease);
+        controls.target.lerpVectors(tw.fromTarget, tw.toTarget, ease);
+        if (Math.abs(camera.fov - tw.toFov) > 0.05) {
+          camera.fov = THREE.MathUtils.lerp(tw.fromFov, tw.toFov, ease);
+          camera.updateProjectionMatrix();
+        }
+        if (t >= 1) eng.cameraTween = null;
       }
 
-      controls.update();
+      if (eng.tourEntryTween) {
+        const te = eng.tourEntryTween;
+        const t = Math.min(1, (now - te.startTime) / te.duration);
+        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        camera.position.lerpVectors(te.fromPos, te.toPos, ease);
+        camera.quaternion.slerpQuaternions(te.fromQuat, te.toQuat, ease);
+        if (Math.abs(camera.fov - te.toFov) > 0.05) {
+          camera.fov = THREE.MathUtils.lerp(te.fromFov, te.toFov, ease);
+          camera.updateProjectionMatrix();
+        }
+        if (!te.roofActivated && camera.position.y < 2.95) {
+          te.roofActivated = true;
+          eng.syncRoof(stateRef.current.showRoofIn3D, 'tour360', false);
+        }
+        if (t >= 1) {
+          eng.tourEntryTween = null;
+          applyTourRotation();
+          eng.syncRoof(stateRef.current.showRoofIn3D, 'tour360', false);
+          updateCurrentTourUnit(true);
+        }
+      } else if (stateRef.current.camMode === 'tour360') {
+        const rotSmooth = 1 - Math.exp(-12 * dt);
+        eng.tourYaw += (eng.targetYaw - eng.tourYaw) * rotSmooth;
+        eng.tourPitch += (eng.targetPitch - eng.tourPitch) * rotSmooth;
+        applyTourRotation();
+        stepTourMovement(dt);
+      } else {
+        controls.autoRotate =
+          stateRef.current.autoRotateEnabled &&
+          !stateRef.current.awaitingTourPlacement &&
+          !eng.cameraTween;
+        controls.update();
+      }
+
       renderer.render(scene, camera);
+      renderMinimapFrame();
+      updateProjectedRoomCards();
     };
     animId = requestAnimationFrame(animate);
 
@@ -551,146 +1519,318 @@ export function ThreeViewer({
           : { url: null, isBlob: false };
         if (resolvedMtl.isBlob && resolvedMtl.url) blobUrlsToRevoke.push(resolvedMtl.url);
 
-        // Resolve texture files for LoadingManager URL interception
+        // Build multi-key normalized texture lookup map from uploaded/saved project textures
         const textureLookup = new Map<string, string>();
+        const registerTexKey = (key: string, url: string) => {
+          const clean = key.replace(/\\/g, '/').trim().toLowerCase();
+          if (!clean) return;
+          textureLookup.set(clean, url);
+          const base = clean.split('/').pop() ?? clean;
+          textureLookup.set(base, url);
+          const sanitized = base.replace(/[^a-z0-9._-]/g, '_');
+          textureLookup.set(sanitized, url);
+          try {
+            textureLookup.set(decodeURIComponent(base), url);
+          } catch {
+            // Ignore malformed URI sequence
+          }
+        };
+
         if (project.textureFiles) {
           for (const [name, ref] of Object.entries(project.textureFiles)) {
             const res = await resolveAssetUrl(ref);
             if (res.isBlob && res.url) blobUrlsToRevoke.push(res.url);
-            if (res.url) textureLookup.set(name.toLowerCase(), res.url);
+            if (res.url) registerTexKey(name, res.url);
           }
         }
-
-        const manager = new THREE.LoadingManager();
-        if (textureLookup.size > 0) {
-          manager.setURLModifier((url) => {
-            const clean = url.split('?')[0].split('#')[0];
-            const base = clean.split('/').pop()?.split('\\').pop()?.toLowerCase() ?? '';
-            return textureLookup.get(base) ?? url;
-          });
+        // Also check thumbnail if user dropped only texture image(s) without cover
+        if (project.thumbnail && !project.thumbnail.endsWith('.svg')) {
+          const thumbRes = await resolveAssetUrl(project.thumbnail);
+          if (thumbRes.isBlob && thumbRes.url) blobUrlsToRevoke.push(thumbRes.url);
         }
 
-        setLoadProgress(30);
+        setLoadStatus('جاري معالجة الخامات والصور (.mtl)...');
+        setLoadProgress(32);
+
+        const manager = new THREE.LoadingManager();
+        const resolvedTexOverride = new Map<string, string>();
+        manager.setURLModifier((url) => {
+          if (resolvedTexOverride.has(url)) return resolvedTexOverride.get(url)!;
+          const clean = url.split('?')[0].split('#')[0].replace(/\\/g, '/').toLowerCase();
+          const base = clean.split('/').pop() ?? '';
+          if (textureLookup.has(base)) return textureLookup.get(base)!;
+          return url;
+        });
 
         const objLoader = new OBJLoader(manager);
 
         if (resolvedMtl.url) {
           try {
-            const mtlLoader = new MTLLoader(manager);
+            const rawMtlText = await (await fetch(resolvedMtl.url)).text();
             const mtlBase = resolvedMtl.url.startsWith('blob:')
               ? ''
               : resolvedMtl.url.slice(0, resolvedMtl.url.lastIndexOf('/') + 1);
-            if (mtlBase) mtlLoader.setResourcePath(mtlBase);
 
-            const materials = await mtlLoader.loadAsync(resolvedMtl.url);
+            const mtlLines = rawMtlText.split(/\r?\n/);
+            const patchedLines: string[] = [];
+
+            for (const line of mtlLines) {
+              const trimmed = line.trim();
+              const match = trimmed.match(
+                /^(map_kd|map_ka|map_ks|map_ke|map_d|map_bump|bump|disp|decal)\s+(.+)$/i
+              );
+              if (!match) {
+                patchedLines.push(line);
+                continue;
+              }
+
+              const directive = match[1];
+              let argStr = match[2].trim();
+              let optPrefix = '';
+              if (argStr.startsWith('-')) {
+                const toks = argStr.split(/\s+/);
+                const lastTok = toks.pop() ?? '';
+                optPrefix = toks.length > 0 ? `${toks.join(' ')} ` : '';
+                argStr = lastTok;
+              }
+              const rawPath = argStr.replace(/\\/g, '/').replace(/^["']|["']$/g, '');
+              const baseName = rawPath.split('/').pop() ?? rawPath;
+              const baseLower = baseName.toLowerCase();
+              const sanitizedBase = baseLower.replace(/[^a-z0-9._-]/g, '_');
+
+              let finalTexUrl: string | null =
+                textureLookup.get(rawPath.toLowerCase()) ??
+                textureLookup.get(baseLower) ??
+                textureLookup.get(sanitizedBase) ??
+                null;
+
+              if (!finalTexUrl) {
+                const candidates: string[] = [];
+                if (mtlBase) {
+                  candidates.push(`${mtlBase}${rawPath}`);
+                  candidates.push(`${mtlBase}${baseName}`);
+                }
+                candidates.push(`/projects/models/first_project/${baseName}`);
+                candidates.push(`/projects/models/${rawPath}`);
+                candidates.push(`/projects/models/${baseName}`);
+
+                for (const cand of candidates) {
+                  if (await urlExistsOk(cand)) {
+                    finalTexUrl = cand;
+                    break;
+                  }
+                }
+              }
+
+              if (finalTexUrl) {
+                const token = `__tex_${resolvedTexOverride.size}_${sanitizedBase}`;
+                resolvedTexOverride.set(token, finalTexUrl);
+                patchedLines.push(`${directive} ${optPrefix}${token}`);
+              }
+            }
+
+            // Preload resolved textures so Image cache + Three.js render have decoded textures ready immediately
+            if (resolvedTexOverride.size > 0) {
+              await Promise.race([
+                Promise.allSettled(
+                  Array.from(resolvedTexOverride.values()).map(
+                    (texUrl) =>
+                      new Promise<void>((resolve) => {
+                        const img = new Image();
+                        img.onload = () => resolve();
+                        img.onerror = () => resolve();
+                        img.src = texUrl;
+                      })
+                  )
+                ),
+                new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+              ]);
+            }
+
+            const mtlLoader = new MTLLoader(manager);
+            mtlLoader.setMaterialOptions({ side: THREE.DoubleSide });
+            const materials = mtlLoader.parse(patchedLines.join('\n'), '');
             materials.preload();
+
+            for (const [matName, mat] of Object.entries(materials.materials)) {
+              const m = mat as THREE.MeshPhongMaterial;
+              m.side = THREE.DoubleSide;
+              if (m.map) {
+                m.map.wrapS = THREE.RepeatWrapping;
+                m.map.wrapT = THREE.RepeatWrapping;
+                m.map.colorSpace = THREE.SRGBColorSpace;
+                m.map.needsUpdate = true;
+              }
+              if (/concrete/i.test(matName) && m.color) {
+                m.color.setHex(CONCRETE_GRAY_HEX);
+              }
+            }
             objLoader.setMaterials(materials);
           } catch {
-            // Fall back cleanly to default architectural shader if MTL fails
+            // Continue with default architectural shading if MTL fails
           }
         }
 
+        if (disposed) return;
+        setLoadStatus('جاري بناء المجسم والغرف والواجهات 3D...');
         setLoadProgress(65);
+
         const loadedObj = await objLoader.loadAsync(resolvedObj.url);
         if (disposed) return;
 
-        // Normalize position and center horizontally on ground plane y = 0
+        // Preserve architectural meter scale when already in realistic range (~4-120m)
         const rawBox = new THREE.Box3().setFromObject(loadedObj);
+        if (rawBox.isEmpty()) {
+          throw new Error('ملف المجسم فارغ ولا يحتوي على عناصر هندسية صالحة.');
+        }
         const rawSize = rawBox.getSize(new THREE.Vector3());
         const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z) || 1;
-        // Scale massive millimeter/centimeter architectural exports cleanly into ~24-unit stage
         let normScale = 1;
-        if (maxDim > 80) normScale = 24 / maxDim;
-        else if (maxDim < 4) normScale = 14 / maxDim;
-        loadedObj.scale.setScalar(normScale);
+        if (maxDim > 800) normScale = 0.001; // mm -> m
+        else if (maxDim > 150) normScale = 0.01; // cm -> m
+        else if (maxDim < 3) normScale = 15 / maxDim;
+        if (normScale !== 1) {
+          loadedObj.scale.setScalar(normScale);
+          loadedObj.updateMatrixWorld(true);
+        }
 
-        loadedObj.updateMatrixWorld(true);
         const scaledBox = new THREE.Box3().setFromObject(loadedObj);
-        const center = scaledBox.getCenter(new THREE.Vector3());
-        loadedObj.position.set(-center.x, -scaledBox.min.y, -center.z);
+        const rawCenter = scaledBox.getCenter(new THREE.Vector3());
+        loadedObj.position.set(-rawCenter.x, -scaledBox.min.y, -rawCenter.z);
         loadedObj.updateMatrixWorld(true);
 
-        const finalBox = new THREE.Box3().setFromObject(loadedObj);
-        const finalCenter = finalBox.getCenter(new THREE.Vector3());
-        const finalSize = finalBox.getSize(new THREE.Vector3());
-        const finalSphere = finalBox.getBoundingSphere(new THREE.Sphere());
+        eng.globalBounds = new THREE.Box3().setFromObject(loadedObj);
+        eng.allMeshes = [];
+        eng.roomFloorMeshes = [];
+        eng.roomsByApt = {};
 
-        modelBoundsRef.current = {
-          center: finalCenter,
-          size: finalSize,
-          radius: Math.max(finalSphere.radius, 4),
-        };
+        const validAptIds = new Set(project.apartments.map((a) => a.id.toLowerCase()));
+        const unitIdsDesc = [
+          ...project.apartments.map((a) => a.id.toLowerCase()),
+          'apt1d',
+          'apt2d',
+          'apt1',
+          'apt2',
+          'apt3',
+          'apt4',
+        ]
+          .filter((v, i, arr) => arr.indexOf(v) === i)
+          .sort((a, b) => b.length - a.length);
 
-        const foundIds = new Set<string>();
-        const snapshots = new WeakMap<THREE.Material, MaterialSnapshot>();
+        let detectedCore = false;
 
         loadedObj.traverse((child) => {
           if (!(child instanceof THREE.Mesh)) return;
           child.castShadow = true;
           child.receiveShadow = true;
 
-          const matchedApt = findMatchingApartmentId(child, project.apartments);
-          child.userData.apartmentId = matchedApt;
-          if (matchedApt) foundIds.add(matchedApt);
+          const lowerName = (child.name || '').toLowerCase();
+          const isColumnOrConcrete =
+            /_s_column|\bcolumn\b|flight|landing|_s_roof/i.test(lowerName);
+          const isRoof = /(_s_roof|roof|ceiling|سقف)\b/i.test(lowerName);
+          const isBaseSlab = /^mesh\d+\s+model$/i.test(lowerName);
+          const roomFloor = detectRoomFloorInfo(child.name, validAptIds);
+          const ownership = detectOwnerUnit(child.name, unitIdsDesc);
 
-          // Clone material per mesh so highlighting one apartment never dims another
-          const assignMaterialClone = (mat?: THREE.Material): THREE.Material => {
-            if (!mat) {
-              const fallback = new THREE.MeshStandardMaterial({
-                color: 0xe2e8f0,
-                roughness: 0.72,
-                metalness: 0.08,
-                side: THREE.DoubleSide,
-              });
-              snapshots.set(fallback, {
-                color: fallback.color.clone(),
-                emissive: fallback.emissive.clone(),
-                emissiveIntensity: fallback.emissiveIntensity,
-                opacity: 1,
-                transparent: false,
-                depthWrite: true,
-                wireframe: false,
-              });
-              return fallback;
-            }
-            const cloned = mat.clone();
-            if ('side' in cloned) cloned.side = THREE.DoubleSide;
-            const std = cloned as THREE.MeshPhongMaterial;
-            snapshots.set(cloned, {
-              color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
-              emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
-              emissiveIntensity: typeof std.emissiveIntensity === 'number' ? std.emissiveIntensity : 1,
-              opacity: typeof cloned.opacity === 'number' ? cloned.opacity : 1,
-              transparent: Boolean(cloned.transparent || (typeof cloned.opacity === 'number' && cloned.opacity < 0.99)),
-              depthWrite: cloned.depthWrite ?? true,
-              wireframe: Boolean(std.wireframe),
+          if (ownership.ownerUnit === 'core' || /core|stair|flight|landing/i.test(lowerName)) {
+            detectedCore = true;
+          }
+
+          child.userData.ownerUnit = ownership.ownerUnit;
+          child.userData.isShared = ownership.isShared;
+
+          if (isRoof) {
+            child.userData.isRoof = true;
+            child.visible = false;
+          }
+
+          child.userData.isCollider = !isRoof && !roomFloor && !isBaseSlab;
+
+          if (roomFloor) {
+            child.userData.isRoomFloor = true;
+            child.userData.floorApt = roomFloor.aptId;
+            child.userData.roomInfo = {
+              aptId: roomFloor.aptId,
+              arabicName: roomFloor.arabicName,
+            };
+            child.position.y += 0.008;
+            eng.roomFloorMeshes.push(child);
+
+            const rBox = new THREE.Box3().setFromObject(child);
+            const rSize = rBox.getSize(new THREE.Vector3());
+            const rCenter = rBox.getCenter(new THREE.Vector3());
+            const anchorPt = findFloorInteriorAnchor(child, rCenter);
+            const netArea = computeFloorSurfaceArea(child);
+
+            if (!eng.roomsByApt[roomFloor.aptId]) eng.roomsByApt[roomFloor.aptId] = [];
+            eng.roomsByApt[roomFloor.aptId].push({
+              mesh: child,
+              aptId: roomFloor.aptId,
+              arabicName: roomFloor.arabicName,
+              lengthM: Math.max(rSize.x, rSize.z),
+              widthM: Math.min(rSize.x, rSize.z),
+              netArea: netArea > 0.1 ? netArea : rSize.x * rSize.z,
+              center: anchorPt,
+              safeEyePos: new THREE.Vector3(anchorPt.x, EYE_HEIGHT, anchorPt.z),
             });
-            return cloned;
+          }
+
+          const cloneMeshMaterial = (srcMat?: THREE.Material): THREE.Material => {
+            const mat = srcMat
+              ? srcMat.clone()
+              : new THREE.MeshPhongMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide });
+            mat.side = THREE.DoubleSide;
+            const std = mat as THREE.MeshPhongMaterial;
+
+            if (roomFloor && std.color) {
+              mat.polygonOffset = true;
+              mat.polygonOffsetFactor = -1;
+              mat.polygonOffsetUnits = -1;
+              const hsl = { h: 0, s: 0, l: 0 };
+              std.color.getHSL(hsl);
+              std.color.setHSL(
+                hsl.h,
+                hsl.s * 0.52,
+                Math.min(0.84, hsl.l + (1 - hsl.l) * 0.34)
+              );
+            }
+
+            if ((isColumnOrConcrete || /concrete/i.test(mat.name || '')) && std.color) {
+              std.color.setHex(CONCRETE_GRAY_HEX);
+            }
+
+            eng.materialSnapshots.set(mat, {
+              origColor: std.color ? std.color.clone() : new THREE.Color(0xe2e8f0),
+              origOpacity: typeof mat.opacity === 'number' ? mat.opacity : 1,
+              origTransparent: Boolean(mat.transparent),
+            });
+            return mat;
           };
 
           if (Array.isArray(child.material)) {
-            child.material = child.material.map(assignMaterialClone);
+            child.material = child.material.map(cloneMeshMaterial);
           } else {
-            child.material = assignMaterialClone(child.material);
+            child.material = cloneMeshMaterial(child.material);
           }
+
+          eng.allMeshes.push(child);
         });
 
-        materialSnapshotsRef.current = snapshots;
-        setMatchedGroupIds(Array.from(foundIds));
+        setHasCoreMeshes(detectedCore);
+        scene.add(loadedObj);
 
-        const rootGroup = new THREE.Group();
-        rootGroup.add(loadedObj);
-        scene.add(rootGroup);
-        modelRootRef.current = rootGroup;
+        buildWallSegments();
+        eng.applyIsolation('all');
+        eng.rebuildRooms('all', true);
+        eng.syncRoof(false, 'perspective', false);
+        captureTopDownMinimapSnapshot();
+        eng.drawMinimapBase();
 
-        // Place camera at initial isometric angle immediately
-        const dist = Math.max(modelBoundsRef.current.radius * 2.05, 8);
-        camera.position.set(
-          finalCenter.x + dist * 0.72,
-          finalCenter.y + dist * 0.78,
-          finalCenter.z + dist * 0.85
-        );
-        controls.target.copy(finalCenter);
+        const center = eng.globalBounds.getCenter(new THREE.Vector3());
+        const sphere = eng.globalBounds.getBoundingSphere(new THREE.Sphere());
+        const dist = Math.max(sphere.radius * 1.72, 10);
+        camera.position.set(center.x + dist * 0.62, center.y + dist * 0.66, center.z + dist * 0.78);
+        controls.target.copy(center);
         controls.update();
 
         setLoadProgress(100);
@@ -708,157 +1848,286 @@ export function ThreeViewer({
     return () => {
       disposed = true;
       cancelAnimationFrame(animId);
+      renderer.domElement.removeEventListener('pointerdown', onDomPointerDown);
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', handleResize);
-      controls.removeEventListener('start', onControlStart);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.dispose();
       renderer.dispose();
-      if (modelRootRef.current) {
-        modelRootRef.current.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            obj.geometry?.dispose();
-            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-            mats.forEach((m) => m?.dispose());
-          }
-        });
-      }
+      eng.allMeshes.forEach((obj) => {
+        obj.geometry?.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => m?.dispose());
+      });
       blobUrlsToRevoke.forEach((u) => URL.revokeObjectURL(u));
+      engineRef.current = null;
     };
   }, [project]);
 
-  const handleResetView = () => {
-    setSelectedAptId(null);
-    setIsolateMode(false);
-    setViewPreset('iso');
+  const handleSelectApartment = (aptKey: string) => {
+    setActiveApt(aptKey);
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.applyIsolation(aptKey);
+    eng.rebuildRooms(aptKey, showRoomLabels);
+    if (camMode === 'perspective') {
+      eng.framePerspective(aptKey);
+    } else if (camMode === 'top90') {
+      eng.frameTop90(aptKey);
+    }
+    eng.drawMinimapBase();
   };
 
-  return (
-    <div className="relative w-full h-screen overflow-hidden select-none bg-slate-100 dark:bg-[#070d19]">
-      {/* 3D WebGL Canvas Mount */}
-      <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+  const handleMinimapInteract = (clientX: number, clientY: number) => {
+    const mCanvas = minimapCanvasRef.current;
+    const eng = engineRef.current;
+    if (!mCanvas || !eng || eng.globalBounds.isEmpty()) return;
+    const rect = mCanvas.getBoundingClientRect();
+    const px = ((clientX - rect.left) / rect.width) * mCanvas.width;
+    const py = ((clientY - rect.top) / rect.height) * mCanvas.height;
 
-      {/* Top Floating Bar */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-3 p-4 sm:p-6">
-        {/* Floating Return Button + Project Title */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-3">
+    const c = eng.offscreenMapCanvas;
+    const sizeX = eng.globalBounds.max.x - eng.globalBounds.min.x || 1;
+    const sizeZ = eng.globalBounds.max.z - eng.globalBounds.min.z || 1;
+    const u = px / mCanvas.width;
+    const v = py / mCanvas.height;
+    const wx = eng.globalBounds.min.x + ((u - 0.04) / 0.92) * sizeX;
+    const wz = eng.globalBounds.min.z + ((v - 0.04) / 0.92) * sizeZ;
+    void c;
+
+    if (awaitingTourPlacement) {
+      eng.enterTourAtPoint(new THREE.Vector3(wx, EYE_HEIGHT, wz));
+      return;
+    }
+
+    if (camMode === 'tour360') {
+      eng.camera.position.set(wx, EYE_HEIGHT, wz);
+    } else {
+      const diff = eng.camera.position.clone().sub(eng.controls.target);
+      eng.controls.target.set(wx, 1.2, wz);
+      eng.camera.position.copy(eng.controls.target).add(diff);
+    }
+  };
+
+  const activeSlide = BROCHURE_SLIDES[brochureIndex] ?? BROCHURE_SLIDES[0];
+  const activeChapterSlide =
+    brochureIndex === 0
+      ? 0
+      : brochureIndex === 1
+      ? 1
+      : brochureIndex <= 3
+      ? 2
+      : brochureIndex === 4
+      ? 4
+      : brochureIndex <= 9
+      ? 5
+      : 10;
+
+  return (
+    <div className="relative h-screen w-full overflow-hidden select-none bg-sky-50 text-slate-900">
+      {/* 3D WebGL Viewport */}
+      <div
+        ref={hostRef}
+        className={`fixed inset-0 h-full w-full ${
+          awaitingTourPlacement ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+        }`}
+      />
+
+      {/* Projected 3D Room Cards Layer */}
+      <div ref={roomLabelsRef} className="pointer-events-none fixed inset-0 z-10 overflow-hidden" />
+
+      {/* Top Bar: Back Button + Project Title + Sun Slider + Browser Fullscreen */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-3 p-4 sm:p-5">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2.5">
           {showBackButton && onBack && (
             <button
+              type="button"
               onClick={onBack}
-              className="group flex items-center gap-2.5 rounded-2xl border border-white/60 bg-white/75 px-4 py-2.5 text-sm font-bold text-slate-800 shadow-lg shadow-slate-900/10 backdrop-blur-xl transition-all hover:scale-[1.02] hover:bg-white dark:border-white/15 dark:bg-slate-900/75 dark:text-slate-100 dark:shadow-black/40 dark:hover:bg-slate-900"
+              className="group flex items-center gap-2 rounded-2xl border border-[#c8a45e]/45 bg-[#1d1030]/88 px-4 py-2.5 text-xs font-bold text-[#f3eee6] shadow-xl backdrop-blur-xl transition hover:bg-[#2a1945] sm:text-sm"
             >
-              <ArrowRight className="h-4 w-4 text-sky-600 transition-transform group-hover:translate-x-0.5 dark:text-sky-400" />
+              <ArrowRight className="h-4 w-4 text-[#c8a45e] transition-transform group-hover:translate-x-0.5" />
               <span>العودة إلى الرئيسية</span>
             </button>
           )}
 
-          {!hudHidden && (
-            <div className="hidden sm:flex items-center gap-3 rounded-2xl border border-white/60 bg-white/70 px-4 py-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/70">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
-                <Box className="h-5 w-5" />
-              </div>
-              <div>
-                <h1 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                  {project.name}
-                </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {project.floor} • {project.apartments.length} شقق
-                </p>
-              </div>
+          <div className="hidden sm:flex items-center gap-2.5 rounded-2xl border border-[#c8a45e]/35 bg-[#1d1030]/82 px-4 py-2 text-[#f3eee6] shadow-lg backdrop-blur-xl">
+            <Box className="h-4 w-4 text-[#c8a45e]" />
+            <div>
+              <h1 className="text-sm font-extrabold leading-tight">{project.name}</h1>
+              <p className="text-[11px] text-[#c3b9d3]">
+                {project.floor} · سيتي سويد
+              </p>
             </div>
-          )}
+          </div>
         </div>
 
-        {/* Top-Left Utility Controls */}
         <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            onClick={toggleTheme}
-            title={theme === 'dark' ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/60 bg-white/75 text-slate-700 shadow-lg backdrop-blur-xl transition hover:bg-white dark:border-white/15 dark:bg-slate-900/75 dark:text-slate-200 dark:hover:bg-slate-900"
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
-          </button>
+          {/* Sun Angle Slider (15° - 165°) */}
+          <div className="flex items-center gap-2.5 rounded-2xl border border-white/90 bg-white/85 px-3.5 py-2 shadow-lg shadow-sky-900/10 backdrop-blur-xl">
+            <span className="text-base leading-none text-amber-500" title="زاوية الشمس">
+              ☀️
+            </span>
+            <div className="flex flex-col">
+              <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-slate-700">
+                <span>زاوية الشمس</span>
+                <span className="font-mono text-sky-700">{sunAngle}°</span>
+              </div>
+              <input
+                type="range"
+                min={15}
+                max={165}
+                step={1}
+                value={sunAngle}
+                onChange={(e) => setSunAngle(Number(e.target.value))}
+                className="h-1.5 w-24 cursor-pointer rounded-lg accent-sky-600 sm:w-32"
+              />
+            </div>
+          </div>
 
           <button
+            type="button"
             onClick={toggleBrowserFullscreen}
             title="ملء الشاشة"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/60 bg-white/75 text-slate-700 shadow-lg backdrop-blur-xl transition hover:bg-white dark:border-white/15 dark:bg-slate-900/75 dark:text-slate-200 dark:hover:bg-slate-900"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#c8a45e]/35 bg-[#1d1030]/85 text-[#e6c684] shadow-lg backdrop-blur-xl transition hover:bg-[#2a1945]"
           >
             {isBrowserFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </button>
-
-          <button
-            onClick={() => setHudHidden((prev) => !prev)}
-            title={hudHidden ? 'إظهار أدوات التحكم' : 'إخفاء أدوات التحكم'}
-            className="flex h-10 items-center gap-1.5 rounded-xl border border-white/60 bg-white/75 px-3 text-xs font-semibold text-slate-700 shadow-lg backdrop-blur-xl transition hover:bg-white dark:border-white/15 dark:bg-slate-900/75 dark:text-slate-200 dark:hover:bg-slate-900"
-          >
-            {hudHidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-            <span className="hidden md:inline">{hudHidden ? 'إظهار الأدوات' : 'عرض صافي'}</span>
           </button>
         </div>
       </div>
 
-      {/* Selected Apartment Info Card (Floating on Right/Start side) */}
-      {!hudHidden && selectedApt && !loading && !errorMsg && (
-        <div className="pointer-events-auto fixed right-4 top-20 sm:right-6 sm:top-24 z-20 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-white/60 bg-white/80 p-4 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/80">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-                {selectedApt.id}
-              </span>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                {selectedApt.label}
-              </h2>
-            </div>
-            <span
-              className={`rounded-lg border px-2 py-0.5 text-[11px] font-bold ${
-                getStatusBadge(selectedApt.status).cls
-              }`}
-            >
-              {getStatusBadge(selectedApt.status).text}
-            </span>
-          </div>
+      {/* Right Side Stack: Apartment Summary Card + 360° Tour Helper */}
+      {!loading && !errorMsg && (
+        <div className="pointer-events-none fixed right-4 top-20 z-20 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:right-6 sm:top-24">
+          {selectedSummary && (
+            <div className="pointer-events-auto rounded-2xl border border-white/90 bg-white/85 p-4 shadow-xl shadow-sky-900/10 backdrop-blur-xl">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="font-mono text-[11px] font-bold uppercase text-sky-600">
+                    {selectedSummary.code}
+                  </span>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    {selectedSummary.name}
+                  </h2>
+                  {selectedSummary.subtitle && (
+                    <p className="text-[11px] text-slate-500">{selectedSummary.subtitle}</p>
+                  )}
+                </div>
+                <span className="rounded-xl bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-700">
+                  {selectedSummary.roomsCount} فراغات
+                </span>
+              </div>
 
-          {(selectedApt.area || selectedApt.rooms) && (
-            <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-              {selectedApt.area && (
-                <div className="rounded-xl bg-slate-900/5 px-2.5 py-2 dark:bg-white/5">
-                  <div className="text-slate-500 dark:text-slate-400">المساحة</div>
-                  <div className="font-bold text-slate-800 dark:text-slate-100">{selectedApt.area}</div>
+              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-xl border border-sky-500/20 bg-sky-500/10 px-3 py-2">
+                  <div className="text-[10px] font-semibold text-slate-500">المساحة القائمة</div>
+                  <div className="mt-0.5 text-sm font-extrabold text-slate-900">
+                    {selectedSummary.grossAreaText}
+                  </div>
                 </div>
-              )}
-              {selectedApt.rooms && (
-                <div className="rounded-xl bg-slate-900/5 px-2.5 py-2 dark:bg-white/5">
-                  <div className="text-slate-500 dark:text-slate-400">التفاصيل</div>
-                  <div className="font-bold text-slate-800 dark:text-slate-100">{selectedApt.rooms}</div>
+                <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
+                  <div className="text-[10px] font-semibold text-slate-500">صافي الغرف</div>
+                  <div className="mt-0.5 text-sm font-extrabold text-emerald-700">
+                    {selectedSummary.netArea > 0 ? `${selectedSummary.netArea.toFixed(1)} م²` : '— م²'}
+                  </div>
                 </div>
-              )}
+              </div>
+
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowRoomLabels((v) => !v)}
+                  className="flex-1 rounded-xl bg-slate-900/5 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-sky-600 hover:text-white"
+                >
+                  {showRoomLabels ? 'إخفاء بطاقات الغرف' : 'إظهار بطاقات الغرف'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.setMode('tour360')}
+                  className="rounded-xl bg-sky-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-sky-700"
+                >
+                  جولة 360°
+                </button>
+              </div>
             </div>
           )}
 
-          {matchedGroupIds.includes(selectedApt.id) && (
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/70 pt-3 dark:border-white/10">
-              <span className="text-xs text-slate-600 dark:text-slate-300">نمط التركيز:</span>
-              <div className="flex rounded-xl bg-slate-900/5 p-0.5 dark:bg-white/5">
+          {camMode === 'tour360' && (
+            <div className="pointer-events-auto rounded-2xl border border-white/90 bg-white/85 p-3.5 shadow-xl shadow-sky-900/10 backdrop-blur-xl">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-sky-700">جولة داخلية 360°</span>
+                <span className="rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                  ارتفاع 1.70 م
+                </span>
+              </div>
+
+              <div className="mt-2 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3 py-2">
+                <div className="text-[10px] font-semibold text-slate-500">موقعك الحالي</div>
+                <div className="text-xs font-extrabold text-sky-800">{tourCurrentUnit}</div>
+              </div>
+
+              <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
+                اسحب بهدوء للالتفاف 360°، واستخدم الأسهم أو الخريطة المصغرة للتنقل داخل الغرف.
+              </p>
+
+              <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
+                <span className="text-[11px] font-bold text-slate-700">تصادم الجدران</span>
                 <button
-                  onClick={() => setIsolateMode(false)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    !isolateMode
-                      ? 'bg-sky-600 text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300'
+                  type="button"
+                  onClick={() => setWallCollisionEnabled((v) => !v)}
+                  className={`rounded-lg px-2.5 py-1 text-[10px] font-bold text-white transition ${
+                    wallCollisionEnabled
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-amber-600 hover:bg-amber-700'
                   }`}
                 >
-                  تظليل
+                  {wallCollisionEnabled ? 'مفعّل' : 'متوقف'}
+                </button>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+                <div />
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (engineRef.current) engineRef.current.activePadDir = 'forward';
+                  }}
+                  className="rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
+                >
+                  أمام
+                </button>
+                <div />
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (engineRef.current) engineRef.current.activePadDir = 'right';
+                  }}
+                  className="rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
+                >
+                  يمين
                 </button>
                 <button
-                  onClick={() => setIsolateMode(true)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    isolateMode
-                      ? 'bg-sky-600 text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300'
-                  }`}
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (engineRef.current) engineRef.current.activePadDir = 'backward';
+                  }}
+                  className="rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
                 >
-                  عزل كامل
+                  خلف
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (engineRef.current) engineRef.current.activePadDir = 'left';
+                  }}
+                  className="rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
+                >
+                  يسار
                 </button>
               </div>
             </div>
@@ -866,153 +2135,440 @@ export function ThreeViewer({
         </div>
       )}
 
-      {/* Bottom Floating Dock: Apartments + Camera Controls */}
-      {!hudHidden && !loading && !errorMsg && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2.5 p-4 sm:p-6">
-          {/* Apartments Strip */}
-          {project.apartments.length > 0 && (
-            <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/60 bg-white/75 p-1.5 shadow-xl shadow-slate-900/10 backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/75 dark:shadow-black/50">
+      {/* Click-to-place 360° Tour Guide Banner */}
+      {awaitingTourPlacement && !loading && (
+        <div className="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-center px-4 sm:top-20">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-sky-400/60 bg-white/95 px-4 py-2.5 shadow-2xl shadow-sky-900/15 backdrop-blur-xl">
+            <span className="flex h-2.5 w-2.5 animate-ping rounded-full bg-sky-500" />
+            <span className="text-xs font-extrabold text-slate-900">
+              انقر بالماوس على أي نقطة أو زاوية في المخطط (أو على الخريطة) لبدء جولة 360° من هناك
+            </span>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.setMode('perspective')}
+              className="rounded-xl bg-slate-900/10 px-3 py-1 text-[11px] font-bold text-slate-700 hover:bg-rose-500/15 hover:text-rose-700"
+            >
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2D Minimap Card */}
+      {minimapVisible && !loading && !errorMsg && (
+        <div
+          className={`pointer-events-auto fixed left-4 top-20 z-20 rounded-2xl border border-white/90 bg-white/88 p-3 shadow-2xl shadow-sky-900/10 backdrop-blur-xl transition-all sm:left-6 sm:top-24 ${
+            minimapExpanded ? 'w-80 sm:w-[440px]' : 'w-64 sm:w-72'
+          }`}
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" />
+              <span className="text-xs font-extrabold text-slate-800">المخطط المصغر 2D</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                {activeApt === 'all'
+                  ? 'الكل'
+                  : unitMetaMap[activeApt.toLowerCase()]?.label || activeApt}
+              </span>
               <button
-                onClick={handleResetView}
-                className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
-                  selectedAptId === null
+                type="button"
+                onClick={() => setMinimapExpanded((v) => !v)}
+                className="rounded-lg bg-slate-900/5 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
+              >
+                {minimapExpanded ? 'تصغير' : 'تكبير'}
+              </button>
+            </div>
+          </div>
+
+          <div className="relative overflow-hidden rounded-xl border border-slate-300 bg-white">
+            <canvas
+              ref={minimapCanvasRef}
+              width={280}
+              height={240}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                handleMinimapInteract(e.clientX, e.clientY);
+              }}
+              className="block h-auto w-full cursor-crosshair"
+            />
+          </div>
+
+          <p className="mt-2 text-center text-[10px] font-medium text-slate-600">
+            اضغط على أي غرفة أو زاوية في المخطط للانتقال إليها فوراً
+          </p>
+        </div>
+      )}
+
+      {/* Bottom Floating Customer Dock */}
+      {!loading && !errorMsg && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2.5 p-3 sm:p-5">
+          {/* Apartment Isolation Buttons */}
+          {apartmentButtons.length > 0 && (
+            <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/90 bg-white/85 p-1.5 shadow-2xl shadow-sky-900/15 backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={() => handleSelectApartment('all')}
+                className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  activeApt === 'all'
                     ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                    : 'text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
+                    : 'text-slate-700 hover:bg-sky-500/10'
                 }`}
               >
-                كامل المخطط
+                الكل
               </button>
-
-              {project.apartments.map((apt) => {
-                const isActive = selectedAptId === apt.id;
+              {apartmentButtons.map((apt) => {
+                const isAct = activeApt.toLowerCase() === apt.id.toLowerCase();
                 return (
                   <button
                     key={apt.id}
-                    onClick={() => setSelectedAptId(isActive ? null : apt.id)}
-                    className={`shrink-0 flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
-                      isActive
+                    type="button"
+                    onClick={() => handleSelectApartment(apt.id)}
+                    className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                      isAct
                         ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                        : 'text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
+                        : 'text-slate-700 hover:bg-sky-500/10'
                     }`}
                   >
-                    <span>{apt.label}</span>
-                    <span
-                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono ${
-                        isActive
-                          ? 'bg-white/20 text-white'
-                          : 'bg-slate-900/5 text-slate-500 dark:bg-white/10 dark:text-slate-400'
-                      }`}
-                    >
-                      {apt.id}
-                    </span>
+                    {apt.label}{' '}
+                    <span className="mr-1 font-mono text-[10px] opacity-75">{apt.id}</span>
                   </button>
                 );
               })}
             </div>
           )}
 
-          {/* Camera & View Tools Bar */}
-          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/60 bg-white/75 p-1.5 shadow-xl shadow-slate-900/10 backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/75 dark:shadow-black/50">
+          {/* Camera & Tools Control Bar */}
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/90 bg-white/85 p-1.5 shadow-2xl shadow-sky-900/15 backdrop-blur-xl">
             <button
-              onClick={() => setViewPreset('iso')}
-              className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
-              title="منظور ثلاثي الأبعاد"
+              type="button"
+              onClick={() => engineRef.current?.setMode('perspective')}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                camMode === 'perspective' && !awaitingTourPlacement
+                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                  : 'text-slate-700 hover:bg-sky-500/10'
+              }`}
             >
-              <Compass className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              <Box className="h-4 w-4" />
               <span>منظور 3D</span>
             </button>
-            <button
-              onClick={() => setViewPreset('top')}
-              className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
-              title="مسقط علوي 2D"
-            >
-              <Layers className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>مسقط علوي</span>
-            </button>
-            <button
-              onClick={() => setViewPreset('front')}
-              className="hidden sm:flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
-            >
-              <span>واجهة أمامية</span>
-            </button>
-            <button
-              onClick={() => setViewPreset('side')}
-              className="hidden sm:flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
-            >
-              <span>واجهة جانبية</span>
-            </button>
-
-            <div className="mx-1 h-5 w-px bg-slate-300/60 dark:bg-white/15" />
 
             <button
-              onClick={() => zoomBy(0.78)}
-              title="تكبير"
-              className="rounded-xl p-2 text-slate-700 transition hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
+              type="button"
+              onClick={() => engineRef.current?.setMode('top90')}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                camMode === 'top90'
+                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                  : 'text-slate-700 hover:bg-sky-500/10'
+              }`}
             >
-              <ZoomIn className="h-4 w-4" />
+              <Layers className="h-4 w-4" />
+              <span>علوي 90°</span>
             </button>
+
             <button
-              onClick={() => zoomBy(1.25)}
-              title="تصغير"
-              className="rounded-xl p-2 text-slate-700 transition hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
+              type="button"
+              onClick={() => engineRef.current?.setMode('tour360')}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                camMode === 'tour360' || awaitingTourPlacement
+                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                  : 'text-slate-700 hover:bg-sky-500/10'
+              }`}
             >
-              <ZoomOut className="h-4 w-4" />
+              <MapPin className="h-4 w-4" />
+              <span>جولة داخلية 360°</span>
             </button>
+
+            <div className="mx-0.5 h-5 w-px bg-slate-300/80" />
+
             <button
-              onClick={() => setAutoRotate((v) => !v)}
-              title="تدوير تلقائي"
-              className={`rounded-xl p-2 transition ${
-                autoRotate
-                  ? 'bg-sky-600 text-white'
-                  : 'text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
+              type="button"
+              onClick={() => {
+                if (camMode === 'tour360') {
+                  setAutoRotateEnabled(true);
+                  engineRef.current?.setMode('perspective');
+                } else {
+                  setAutoRotateEnabled((v) => !v);
+                }
+              }}
+              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                autoRotateEnabled
+                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                  : 'text-slate-700 hover:bg-sky-500/10'
               }`}
             >
               <RotateCw className="h-4 w-4" />
+              <span>دوران تلقائي</span>
             </button>
+
             <button
-              onClick={() => setShowGrid((v) => !v)}
-              title="الشبكة الأرضية"
-              className={`rounded-xl p-2 transition ${
-                showGrid
-                  ? 'bg-slate-900/10 text-sky-600 dark:bg-white/15 dark:text-sky-400'
-                  : 'text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
+              type="button"
+              onClick={() => setClickSelectEnabled((v) => !v)}
+              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                clickSelectEnabled
+                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                  : 'text-slate-700 hover:bg-sky-500/10'
               }`}
             >
-              <Grid3X3 className="h-4 w-4" />
+              <MousePointerClick className="h-4 w-4" />
+              <span>تحديد بالنقر</span>
             </button>
+
             <button
-              onClick={() => setWireframeMode((v) => !v)}
-              title="عرض الخطوط الهيكلية"
-              className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
-                wireframeMode
-                  ? 'bg-sky-600 text-white'
-                  : 'text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
+              type="button"
+              onClick={() => {
+                if (camMode === 'tour360') {
+                  engineRef.current?.setMode('perspective');
+                  setShowRoofIn3D(true);
+                } else {
+                  setShowRoofIn3D((v) => !v);
+                }
+              }}
+              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                showRoofIn3D && camMode !== 'tour360'
+                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                  : 'text-slate-700 hover:bg-sky-500/10'
               }`}
             >
-              هيكلي
+              <Home className="h-4 w-4" />
+              <span>{showRoofIn3D ? 'إخفاء الأسقف' : 'إظهار الأسقف'}</span>
             </button>
+
             <button
-              onClick={handleResetView}
-              title="إعادة ضبط الكاميرا"
-              className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
+              type="button"
+              onClick={() => setMinimapForced(!minimapVisible)}
+              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                minimapVisible
+                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                  : 'text-slate-700 hover:bg-sky-500/10'
+              }`}
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">إعادة ضبط</span>
+              <MapIcon className="h-4 w-4" />
+              <span className="hidden sm:inline">خريطة 2D</span>
+            </button>
+
+            <div className="mx-0.5 h-5 w-px bg-slate-300/80" />
+
+            <button
+              type="button"
+              onClick={() => setBrochureMode((m) => (m === 'closed' ? 'compact' : 'closed'))}
+              className={`flex items-center gap-1.5 rounded-xl border border-[#c8a45e]/45 px-3 py-2 text-xs font-bold text-[#f3eee6] shadow-md transition ${
+                brochureMode !== 'closed'
+                  ? 'bg-[#2a1945] ring-2 ring-[#c8a45e]/60'
+                  : 'bg-[#1d1030] hover:bg-[#2a1945]'
+              }`}
+            >
+              <BookOpen className="h-4 w-4 text-[#c8a45e]" />
+              <span>البروشور</span>
             </button>
           </div>
         </div>
       )}
 
+      {/* Interactive Project Brochure Drawer / Expanded / Fullscreen */}
+      {brochureMode === 'expanded' && (
+        <div
+          className="fixed inset-0 z-40 bg-[#120920]/60 backdrop-blur-sm"
+          onClick={() => setBrochureMode('compact')}
+        />
+      )}
+
+      {brochureMode !== 'closed' && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className={`flex flex-col overflow-hidden border border-[#c8a45e]/45 bg-[#1d1030]/96 text-[#f3eee6] shadow-2xl backdrop-blur-xl ${
+            brochureMode === 'compact'
+              ? 'fixed left-4 top-20 z-30 max-h-[calc(100vh-13.5rem)] w-[min(400px,calc(100vw-2rem))] rounded-3xl sm:left-6 sm:top-24'
+              : brochureMode === 'expanded'
+              ? 'fixed left-1/2 top-1/2 z-50 h-[min(760px,84vh)] w-[min(1020px,92vw)] -translate-x-1/2 -translate-y-1/2 rounded-3xl'
+              : 'fixed inset-0 z-50 h-screen w-screen bg-[#120920]/98'
+          }`}
+        >
+          {/* Brochure Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#c8a45e]/25 bg-[#1d1030]/90 px-4 py-2.5 sm:px-5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <img
+                src="/brand/pro-logo.png"
+                alt="PRO"
+                className="h-8 w-8 shrink-0 rounded-xl border border-[#c8a45e]/45 bg-[#1d1030] object-contain p-0.5"
+              />
+              <div className="min-w-0">
+                <h3 className="truncate text-xs font-extrabold sm:text-sm">{activeSlide.title}</h3>
+                <p className="text-[10px] text-[#c3b9d3]">
+                  صفحة {brochureIndex + 1} من {BROCHURE_SLIDES.length} · بروشور سيتي سويد
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setBrochureMode((m) => (m === 'expanded' ? 'compact' : 'expanded'))
+                }
+                className="rounded-xl border border-[#c8a45e]/35 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-[#e6c684] transition hover:bg-[#c8a45e] hover:text-[#1d1030]"
+              >
+                {brochureMode === 'expanded' ? 'مصغّر' : brochureMode === 'fullscreen' ? 'نافذة' : 'توسيع'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setBrochureMode((m) => (m === 'fullscreen' ? 'expanded' : 'fullscreen'))
+                }
+                className="rounded-xl border border-[#c8a45e]/35 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-[#e6c684] transition hover:bg-[#c8a45e] hover:text-[#1d1030]"
+              >
+                {brochureMode === 'fullscreen' ? 'تصغير' : 'ملء الشاشة'}
+              </button>
+              <a
+                href="/projects/brochures/city-sweed.pdf"
+                download="سيتي-سويد-البروشور.pdf"
+                className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-[#c8a45e]/35 bg-[#c8a45e]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#e6c684] transition hover:bg-[#c8a45e] hover:text-[#1d1030]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>PDF</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setBrochureMode('closed')}
+                aria-label="إغلاق البروشور"
+                className="flex h-7 w-7 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-[#f3eee6] hover:bg-rose-500/25"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Section Jump Pills */}
+          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[#c8a45e]/20 bg-[#25153c]/85 px-3.5 py-2">
+            {[
+              { idx: 0, label: 'الغلاف' },
+              { idx: 1, label: 'الموقع' },
+              { idx: 2, label: 'المواصفات' },
+              { idx: 4, label: 'مخطط C+D' },
+              { idx: 5, label: 'الأسعار' },
+              { idx: 10, label: 'التواصل' },
+            ].map((ch) => {
+              const active = activeChapterSlide === ch.idx;
+              return (
+                <button
+                  key={ch.idx}
+                  type="button"
+                  onClick={() => setBrochureIndex(ch.idx)}
+                  className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    active ? 'bg-[#c8a45e] text-[#1d1030]' : 'bg-white/5 text-[#e6c684]'
+                  }`}
+                >
+                  {ch.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Slide Viewport */}
+          <div className="relative flex min-h-0 flex-1 items-center justify-center bg-[#130a22] p-3 sm:p-4">
+            <img
+              src={activeSlide.src}
+              alt={activeSlide.title}
+              onClick={() => {
+                if (brochureMode === 'compact') setBrochureMode('expanded');
+                else if (brochureMode === 'expanded') setBrochureMode('fullscreen');
+              }}
+              className="max-h-full max-w-full cursor-pointer rounded-xl border border-[#c8a45e]/25 object-contain shadow-2xl"
+            />
+
+            <button
+              type="button"
+              disabled={brochureIndex === 0}
+              onClick={() => setBrochureIndex((i) => Math.max(0, i - 1))}
+              className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl border border-[#c8a45e]/45 bg-[#1d1030]/85 text-sm font-bold text-[#e6c684] hover:bg-[#c8a45e] hover:text-[#1d1030] disabled:opacity-30"
+            >
+              ›
+            </button>
+            <button
+              type="button"
+              disabled={brochureIndex === BROCHURE_SLIDES.length - 1}
+              onClick={() =>
+                setBrochureIndex((i) => Math.min(BROCHURE_SLIDES.length - 1, i + 1))
+              }
+              className="absolute left-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl border border-[#c8a45e]/45 bg-[#1d1030]/85 text-sm font-bold text-[#e6c684] hover:bg-[#c8a45e] hover:text-[#1d1030] disabled:opacity-30"
+            >
+              ‹
+            </button>
+          </div>
+
+          {/* Compact Nav Bar */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#c8a45e]/20 bg-[#1d1030]/90 px-4 py-2 text-[11px]">
+            <span className="text-[#c3b9d3]">
+              {brochureMode === 'compact'
+                ? 'اضغط على الصورة للتوسيع'
+                : 'استخدم الأسهم أو المصغرات للتنقل'}
+            </span>
+            <div className="flex items-center gap-2 font-bold">
+              <button
+                type="button"
+                disabled={brochureIndex === 0}
+                onClick={() => setBrochureIndex((i) => Math.max(0, i - 1))}
+                className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[#f3eee6] disabled:opacity-30"
+              >
+                السابق
+              </button>
+              <span className="font-mono text-[#e6c684]">
+                {brochureIndex + 1} / {BROCHURE_SLIDES.length}
+              </span>
+              <button
+                type="button"
+                disabled={brochureIndex === BROCHURE_SLIDES.length - 1}
+                onClick={() =>
+                  setBrochureIndex((i) => Math.min(BROCHURE_SLIDES.length - 1, i + 1))
+                }
+                className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[#f3eee6] disabled:opacity-30"
+              >
+                التالي
+              </button>
+            </div>
+          </div>
+
+          {/* Thumbnails in Expanded / Fullscreen */}
+          {brochureMode !== 'compact' && (
+            <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-[#c8a45e]/25 bg-[#25153c] px-4 py-2.5">
+              {BROCHURE_SLIDES.map((s, idx) => (
+                <button
+                  key={s.page}
+                  type="button"
+                  onClick={() => setBrochureIndex(idx)}
+                  className={`flex shrink-0 flex-col items-center gap-1 rounded-xl border p-1 transition ${
+                    idx === brochureIndex
+                      ? 'border-[#c8a45e] bg-[#c8a45e]/20'
+                      : 'border-white/10 bg-[#1d1030]/75 hover:border-[#c8a45e]/60'
+                  }`}
+                >
+                  <img
+                    src={s.src}
+                    alt={s.short}
+                    className="h-11 w-20 rounded-lg object-cover pointer-events-none"
+                  />
+                  <span className="text-[10px] font-bold text-[#f3eee6]">
+                    {s.page}. {s.short}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Loading Overlay */}
       {loading && (
-        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-100/80 backdrop-blur-md dark:bg-slate-950/80">
-          <div className="w-72 rounded-3xl border border-white/60 bg-white/80 p-6 text-center shadow-2xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-900/85">
-            <div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-4 border-sky-500/20 border-t-sky-600 dark:border-t-sky-400" />
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              جاري تجهيز المخطط ثلاثي الأبعاد
-            </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{project.name}</p>
-            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-sky-50/90 backdrop-blur-md">
+          <div className="w-80 rounded-3xl border border-white/90 bg-white/88 p-6 text-center shadow-2xl">
+            <div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-4 border-sky-500/20 border-t-sky-600" />
+            <h2 className="text-base font-extrabold text-slate-900">
+              جاري تحميل المجسم المعماري 3D
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">{loadStatus}</p>
+            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
               <div
                 className="h-full rounded-full bg-sky-600 transition-all duration-300"
                 style={{ width: `${loadProgress}%` }}
@@ -1022,18 +2578,19 @@ export function ThreeViewer({
         </div>
       )}
 
-      {/* Error State */}
+      {/* Error Overlay */}
       {errorMsg && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-100/90 p-6 backdrop-blur-md dark:bg-slate-950/90">
-          <div className="max-w-md rounded-3xl border border-rose-500/30 bg-white/90 p-6 text-center shadow-2xl backdrop-blur-xl dark:bg-slate-900/90">
-            <h3 className="text-lg font-bold text-rose-600 dark:text-rose-400">
-              تعذر فتح المخطط ثلاثي الأبعاد
-            </h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{errorMsg}</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-6 backdrop-blur-md">
+          <div className="max-w-md rounded-3xl border border-white/90 bg-white/92 p-6 text-center shadow-2xl">
+            <h2 className="text-lg font-extrabold text-rose-600">
+              تعذر تحميل النموذج ثلاثي الأبعاد
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">{errorMsg}</p>
             {onBack && (
               <button
+                type="button"
                 onClick={onBack}
-                className="mt-5 rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-sky-700"
+                className="mt-5 rounded-xl bg-sky-600 px-5 py-2.5 text-xs font-bold text-white shadow hover:bg-sky-700"
               >
                 العودة إلى الرئيسية
               </button>

@@ -41,6 +41,7 @@ import {
 } from '@/lib/projectsStore';
 import {
   extractFilesFromDataTransfer,
+  extractMtlTextures,
   extractObjGroups,
   formatApartmentArabicLabel,
   parseApartmentsInput,
@@ -129,6 +130,7 @@ export function AdminDashboard() {
   const [form, setForm] = useState<FormState>(createEmptyForm);
   const [quickAptsText, setQuickAptsText] = useState('apt1, apt1d, apt2, apt2d, apt3, apt4');
   const [detectedObjGroups, setDetectedObjGroups] = useState<string[]>([]);
+  const [expectedMtlTextures, setExpectedMtlTextures] = useState<string[]>([]);
 
   // Pending uploaded File blobs
   const [objFileBlob, setObjFileBlob] = useState<File | undefined>();
@@ -229,6 +231,7 @@ export function AdminDashboard() {
     setThumbnailFileBlob(undefined);
     setTextureBlobs([]);
     setDetectedObjGroups([]);
+    setExpectedMtlTextures([]);
   };
 
   const handleFolderOrFilesPicked = async (files: FileList | File[] | null) => {
@@ -263,6 +266,7 @@ export function AdminDashboard() {
     }
 
     setDetectedObjGroups(parsed.detectedGroups);
+    setExpectedMtlTextures(parsed.expectedTextures);
 
     const summary: string[] = [];
     if (parsed.objFile) summary.push(`OBJ (${parsed.objFile.name})`);
@@ -284,6 +288,25 @@ export function AdminDashboard() {
     setForm((prev) => ({ ...prev, viewerType: 'obj', objFile: file.name }));
     const groups = await extractObjGroups(file);
     setDetectedObjGroups(groups);
+  };
+
+  const handleSingleMtlPick = async (file?: File) => {
+    if (!file) return;
+    setMtlFileBlob(file);
+    setForm((prev) => ({ ...prev, mtlFile: file.name }));
+    const needed = await extractMtlTextures(file);
+    setExpectedMtlTextures(needed);
+  };
+
+  const handleTexturesPicked = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const list = Array.from(files);
+    setTextureBlobs((prev) => {
+      const map = new Map(prev.map((f) => [f.name.toLowerCase(), f]));
+      for (const f of list) map.set(f.name.toLowerCase(), f);
+      return Array.from(map.values());
+    });
+    showToast('info', `تم إرفاق ${list.length} من ملفات الخامات بنجاح.`);
   };
 
   const applyDetectedGroups = () => {
@@ -858,16 +881,71 @@ export function AdminDashboard() {
                         <input
                           type="file"
                           accept=".mtl"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) {
-                              setMtlFileBlob(f);
-                              setForm((p) => ({ ...p, mtlFile: f.name }));
-                            }
-                          }}
+                          onChange={(e) => handleSingleMtlPick(e.target.files?.[0])}
                           className="hidden"
                         />
                       </label>
+                    </div>
+
+                    <div className="sm:col-span-2 rounded-2xl border border-slate-200/80 bg-white/60 p-3 dark:border-white/10 dark:bg-slate-900/50">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                            صور الخامات والمواد (Textures - PNG / JPG)
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {textureBlobs.length > 0
+                              ? `تم إرفاق ${textureBlobs.length} من صور الخامات (${textureBlobs.map((t) => t.name).join('، ')})`
+                              : editingId &&
+                                projects.find((p) => p.id === editingId)?.textureFiles &&
+                                Object.keys(
+                                  projects.find((p) => p.id === editingId)?.textureFiles ?? {}
+                                ).length > 0
+                              ? `محفوظ مسبقاً ${
+                                  Object.keys(
+                                    projects.find((p) => p.id === editingId)?.textureFiles ?? {}
+                                  ).length
+                                } خامات`
+                              : 'مهمة لإظهار خامة الجدران والآجر بدلاً من اللون الداكن'}
+                          </div>
+                        </div>
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600/15 px-3 py-1.5 text-[11px] font-bold text-sky-700 transition hover:bg-sky-600 hover:text-white dark:text-sky-300">
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>رفع صور الخامات</span>
+                          <input
+                            type="file"
+                            multiple
+                            accept=".png,.jpg,.jpeg,.webp,.bmp"
+                            onChange={(e) => handleTexturesPicked(e.target.files)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+
+                      {expectedMtlTextures.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="font-semibold text-slate-500 dark:text-slate-400">
+                            خامات ملف MTL:
+                          </span>
+                          {expectedMtlTextures.map((texName) => {
+                            const hasTex = textureBlobs.some(
+                              (f) => f.name.toLowerCase() === texName.toLowerCase()
+                            );
+                            return (
+                              <span
+                                key={texName}
+                                className={`rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                  hasTex
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                {texName} {hasTex ? '✓' : '— يُفضل إرفاقها'}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (
