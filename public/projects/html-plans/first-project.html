@@ -938,6 +938,7 @@
     // State
     let modelGroup = null;
     let allMeshes = [];
+    let allRenderables = [];
     let colliderMeshes = [];
     let roomFloorMeshes = [];
     let roomsByApt = {}; // { apt1: [{ mesh, aptId, arabicName, lengthM, widthM, netArea, center, safeEyePos }] }
@@ -1265,7 +1266,8 @@
           ? true
           : showRoofIn3D;
       const hideOthers = activeApt !== 'all' && isolateHideOthers;
-      for (const m of allMeshes) {
+      const list = allRenderables.length > 0 ? allRenderables : allMeshes;
+      for (const m of list) {
         if (m.userData.isRoof) {
           m.visible = hideOthers && !m.userData.isSelectedInFilter ? false : roofVisible;
         }
@@ -1366,8 +1368,10 @@
           ? true
           : showRoofIn3D;
 
-      for (const m of allMeshes) {
-        const isMatched = isAll || meshMatchesFilter(m.name, aptKey);
+      const list = allRenderables.length > 0 ? allRenderables : allMeshes;
+      for (const m of list) {
+        const filterKeyName = m.userData.filterName || m.name || '';
+        const isMatched = isAll || meshMatchesFilter(filterKeyName, aptKey);
         m.userData.isSelectedInFilter = isMatched;
 
         if (hideOthers && !isMatched) {
@@ -2364,90 +2368,99 @@
                     globalBounds = new THREE.Box3().setFromObject(loadedObj);
 
                     allMeshes = [];
+                    allRenderables = [];
                     roomFloorMeshes = [];
                     roomsByApt = {};
 
                     loadedObj.traverse((child) => {
-                      if (!child.isMesh) return;
-                      child.castShadow = true;
-                      child.receiveShadow = true;
+                      const isRenderable = child.isMesh || child.isLine || child.isLineSegments || child.isPoints;
+                      if (!isRenderable) return;
 
-                      const lowerName = (child.name || '').toLowerCase();
+                      let nameParts = [];
+                      let curr = child;
+                      while (curr && curr !== loadedObj) {
+                        if (curr.name) nameParts.push(curr.name);
+                        curr = curr.parent;
+                      }
+                      const fullName = nameParts.join(' ');
+                      const lowerName = fullName.toLowerCase();
                       const isColumnOrConcrete =
                         /_s_column|\bcolumn\b|flight|landing|_s_roof/i.test(lowerName);
-                      const isRoof = /_s_roof\b/i.test(lowerName);
+                      const isRoof = /(_s_roof|roof|ceiling|سقف)\b/i.test(lowerName);
                       const isBaseSlab = /^mesh\d+\s+model$/i.test(lowerName);
-                      const roomFloor = detectRoomFloorInfo(child.name);
-                      const ownership = detectOwnerUnit(child.name);
 
-                      child.userData.ownerUnit = ownership.ownerUnit;
-                      child.userData.isShared = ownership.isShared;
-
+                      child.userData.filterName = fullName;
                       if (isRoof) {
                         child.userData.isRoof = true;
                         child.visible = false;
                       }
 
-                      // تصنيف الجدران والأعمدة والدرج كحواجز تصادم حقيقية (مع استثناء بلاطة الأساس المسطحة فقط)
-                      child.userData.isCollider = !isRoof && !roomFloor && !isBaseSlab;
+                      let roomFloor = null;
+                      if (child.isMesh) {
+                        child.castShadow = true;
+                        child.receiveShadow = true;
+                        roomFloor = detectRoomFloorInfo(fullName);
+                        const ownership = detectOwnerUnit(fullName);
+                        child.userData.ownerUnit = ownership.ownerUnit;
+                        child.userData.isShared = ownership.isShared;
+                        child.userData.isCollider = !isRoof && !roomFloor && !isBaseSlab;
 
-                      if (roomFloor) {
-                        child.userData.isRoomFloor = true;
-                        child.userData.floorApt = roomFloor.aptId;
-                        child.userData.roomInfo = {
-                          aptId: roomFloor.aptId,
-                          arabicName: roomFloor.arabicName,
-                        };
-                        child.position.y += 0.008;
-                        roomFloorMeshes.push(child);
+                        if (roomFloor) {
+                          child.userData.isRoomFloor = true;
+                          child.userData.floorApt = roomFloor.aptId;
+                          child.userData.roomInfo = {
+                            aptId: roomFloor.aptId,
+                            arabicName: roomFloor.arabicName,
+                          };
+                          child.position.y += 0.008;
+                          roomFloorMeshes.push(child);
 
-                        const rBox = new THREE.Box3().setFromObject(child);
-                        const rSize = rBox.getSize(new THREE.Vector3());
-                        const rCenter = rBox.getCenter(new THREE.Vector3());
-                        const anchorPt = findFloorInteriorAnchor(child, rCenter);
-                        const netArea = computeFloorSurfaceArea(child);
+                          const rBox = new THREE.Box3().setFromObject(child);
+                          const rSize = rBox.getSize(new THREE.Vector3());
+                          const rCenter = rBox.getCenter(new THREE.Vector3());
+                          const anchorPt = findFloorInteriorAnchor(child, rCenter);
+                          const netArea = computeFloorSurfaceArea(child);
 
-                        if (!roomsByApt[roomFloor.aptId]) roomsByApt[roomFloor.aptId] = [];
-                        roomsByApt[roomFloor.aptId].push({
-                          mesh: child,
-                          aptId: roomFloor.aptId,
-                          arabicName: roomFloor.arabicName,
-                          lengthM: Math.max(rSize.x, rSize.z),
-                          widthM: Math.min(rSize.x, rSize.z),
-                          netArea: netArea > 0.1 ? netArea : rSize.x * rSize.z,
-                          center: anchorPt,
-                          safeEyePos: new THREE.Vector3(anchorPt.x, EYE_HEIGHT, anchorPt.z),
-                        });
+                          if (!roomsByApt[roomFloor.aptId]) roomsByApt[roomFloor.aptId] = [];
+                          roomsByApt[roomFloor.aptId].push({
+                            mesh: child,
+                            aptId: roomFloor.aptId,
+                            arabicName: roomFloor.arabicName,
+                            lengthM: Math.max(rSize.x, rSize.z),
+                            widthM: Math.min(rSize.x, rSize.z),
+                            netArea: netArea > 0.1 ? netArea : rSize.x * rSize.z,
+                            center: anchorPt,
+                            safeEyePos: new THREE.Vector3(anchorPt.x, EYE_HEIGHT, anchorPt.z),
+                          });
+                        }
                       }
 
-                      // استنساخ الخامة لكل عنصر لضمان شفافية مستقلة وتلوين مزدوج للأرضيات
+                      // استنساخ الخامة لكل عنصر (Mesh و LineSegments) لضمان عزل وإخفاء كامل بدون بقايا خطوط
                       const cloneMeshMaterial = (srcMat) => {
                         const mat = srcMat
                           ? srcMat.clone()
                           : new THREE.MeshPhongMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide });
-                        mat.side = THREE.DoubleSide;
-                        if (roomFloor) {
-                          mat.polygonOffset = true;
-                          mat.polygonOffsetFactor = -1;
-                          mat.polygonOffsetUnits = -1;
-
-                          // تهدئة ألوان غرف SketchUp/MTL الفاقعة بدرجة بسيطة لإحساس معماري هادئ ومريح
-                          const hsl = { h: 0, s: 0, l: 0 };
-                          mat.color.getHSL(hsl);
-                          mat.color.setHSL(
-                            hsl.h,
-                            hsl.s * 0.52,
-                            Math.min(0.84, hsl.l + (1 - hsl.l) * 0.34)
-                          );
-                        }
-
-                        // تصحيح لون الأعمدة والبيتون لرمادي صافي بدون أي اصفرار
-                        if (isColumnOrConcrete || /concrete/i.test(mat.name || '')) {
-                          mat.color.setHex(CONCRETE_GRAY_HEX);
+                        if (child.isMesh) {
+                          mat.side = THREE.DoubleSide;
+                          if (roomFloor) {
+                            mat.polygonOffset = true;
+                            mat.polygonOffsetFactor = -1;
+                            mat.polygonOffsetUnits = -1;
+                            const hsl = { h: 0, s: 0, l: 0 };
+                            mat.color.getHSL(hsl);
+                            mat.color.setHSL(
+                              hsl.h,
+                              hsl.s * 0.52,
+                              Math.min(0.84, hsl.l + (1 - hsl.l) * 0.34)
+                            );
+                          }
+                          if (isColumnOrConcrete || /concrete/i.test(mat.name || '')) {
+                            mat.color.setHex(CONCRETE_GRAY_HEX);
+                          }
                         }
 
                         materialSnapshots.set(mat, {
-                          origColor: mat.color.clone(),
+                          origColor: mat.color ? mat.color.clone() : new THREE.Color(0xe2e8f0),
                           origOpacity: typeof mat.opacity === 'number' ? mat.opacity : 1,
                           origTransparent: Boolean(mat.transparent),
                         });
@@ -2460,7 +2473,8 @@
                         child.material = cloneMeshMaterial(child.material);
                       }
 
-                      allMeshes.push(child);
+                      allRenderables.push(child);
+                      if (child.isMesh) allMeshes.push(child);
                     });
 
                     modelGroup = loadedObj;

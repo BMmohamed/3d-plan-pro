@@ -318,6 +318,26 @@ function computeFloorSurfaceArea(mesh: THREE.Mesh): number {
   return sum;
 }
 
+function getHierarchyName(obj: THREE.Object3D, stopAt: THREE.Object3D | null): string {
+  const parts: string[] = [];
+  let curr: THREE.Object3D | null = obj;
+  while (curr && curr !== stopAt) {
+    if (curr.name) parts.push(curr.name);
+    curr = curr.parent;
+  }
+  return parts.join(' ');
+}
+
+function isRenderableObject(
+  obj: THREE.Object3D
+): obj is THREE.Mesh | THREE.Line | THREE.Points {
+  return (
+    obj instanceof THREE.Mesh ||
+    obj instanceof THREE.Line ||
+    obj instanceof THREE.Points
+  );
+}
+
 async function urlExistsOk(url: string): Promise<boolean> {
   try {
     const res = await fetch(url, { method: 'HEAD' });
@@ -382,6 +402,7 @@ export function ThreeViewer({
     groundFloor: THREE.Mesh;
     grid: THREE.GridHelper;
     allMeshes: THREE.Mesh[];
+    allRenderables: (THREE.Mesh | THREE.Line | THREE.Points)[];
     colliderMeshes: THREE.Mesh[];
     roomFloorMeshes: THREE.Mesh[];
     roomsByApt: Record<string, RoomItem[]>;
@@ -401,11 +422,16 @@ export function ThreeViewer({
     activePadDir: string | null;
     lastLocX: number;
     lastLocZ: number;
-    applyIsolation: (aptKey: string) => void;
+    applyIsolation: (aptKey: string, hideOthersOverride?: boolean) => void;
     rebuildRooms: (aptKey: string, labelsOn: boolean) => void;
     setMode: (mode: CamMode) => void;
     enterTourAtPoint: (pt: THREE.Vector3, lookTarget?: THREE.Vector3 | null) => void;
-    syncRoof: (nextShowRoof?: boolean, nextCamMode?: CamMode, nextPicking?: boolean) => void;
+    syncRoof: (
+      nextShowRoof?: boolean,
+      nextCamMode?: CamMode,
+      nextPicking?: boolean,
+      hideOthersOverride?: boolean
+    ) => void;
     drawMinimapBase: () => void;
     framePerspective: (aptKey: string) => void;
     frameTop90: (aptKey: string) => void;
@@ -508,8 +534,8 @@ export function ThreeViewer({
 
   // Roof sync whenever toggle or camera mode changes
   useEffect(() => {
-    engineRef.current?.syncRoof(showRoofIn3D, camMode, awaitingTourPlacement);
-  }, [showRoofIn3D, camMode, awaitingTourPlacement]);
+    engineRef.current?.syncRoof(showRoofIn3D, camMode, awaitingTourPlacement, isolateHideOthers);
+  }, [showRoofIn3D, camMode, awaitingTourPlacement, isolateHideOthers]);
 
   // Room labels toggle
   useEffect(() => {
@@ -518,7 +544,7 @@ export function ThreeViewer({
 
   // Re-apply isolation / 20% opacity / full hide whenever toggle changes
   useEffect(() => {
-    engineRef.current?.applyIsolation(activeApt);
+    engineRef.current?.applyIsolation(activeApt, isolateHideOthers);
   }, [activeApt, isolateHideOthers]);
 
   const toggleBrowserFullscreen = useCallback(async () => {
@@ -706,6 +732,7 @@ export function ThreeViewer({
       groundFloor,
       grid,
       allMeshes: [] as THREE.Mesh[],
+      allRenderables: [] as (THREE.Mesh | THREE.Line | THREE.Points)[],
       colliderMeshes: [] as THREE.Mesh[],
       roomFloorMeshes: [] as THREE.Mesh[],
       roomsByApt: {} as Record<string, RoomItem[]>,
@@ -725,14 +752,15 @@ export function ThreeViewer({
       activePadDir: null as string | null,
       lastLocX: Infinity,
       lastLocZ: Infinity,
-      applyIsolation: (() => {}) as (aptKey: string) => void,
+      applyIsolation: (() => {}) as (aptKey: string, hideOthersOverride?: boolean) => void,
       rebuildRooms: (() => {}) as (aptKey: string, labelsOn: boolean) => void,
       setMode: (() => {}) as (mode: CamMode) => void,
       enterTourAtPoint: (() => {}) as (pt: THREE.Vector3, lookTarget?: THREE.Vector3 | null) => void,
       syncRoof: (() => {}) as (
         nextShowRoof?: boolean,
         nextCamMode?: CamMode,
-        nextPicking?: boolean
+        nextPicking?: boolean,
+        hideOthersOverride?: boolean
       ) => void,
       drawMinimapBase: () => {},
       framePerspective: (() => {}) as (aptKey: string) => void,
@@ -849,7 +877,8 @@ export function ThreeViewer({
     eng.syncRoof = (
       nextShowRoof = stateRef.current.showRoofIn3D,
       nextCamMode = stateRef.current.camMode,
-      nextPicking = stateRef.current.awaitingTourPlacement
+      nextPicking = stateRef.current.awaitingTourPlacement,
+      hideOthersOverride = stateRef.current.isolateHideOthers
     ) => {
       const descendingAboveCeiling = Boolean(eng.tourEntryTween && camera.position.y > 2.95);
       const roofVisible =
@@ -857,8 +886,9 @@ export function ThreeViewer({
           ? true
           : nextShowRoof;
       const isAll = stateRef.current.activeApt === 'all';
-      const hideOthers = !isAll && stateRef.current.isolateHideOthers;
-      for (const m of eng.allMeshes) {
+      const hideOthers = !isAll && hideOthersOverride;
+      const list = eng.allRenderables.length > 0 ? eng.allRenderables : eng.allMeshes;
+      for (const m of list) {
         if (m.userData.isRoof) {
           m.visible = hideOthers && !m.userData.isSelectedInFilter ? false : roofVisible;
         }
@@ -931,9 +961,13 @@ export function ThreeViewer({
     };
 
     // Dual floor tinting & isolation focus mode (20% opacity OR completely hide others)
-    eng.applyIsolation = (aptKey: string) => {
+    eng.applyIsolation = (aptKey: string, hideOthersOverride?: boolean) => {
       const isAll = aptKey === 'all';
-      const hideOthers = !isAll && stateRef.current.isolateHideOthers;
+      const hideOthers =
+        !isAll &&
+        (typeof hideOthersOverride === 'boolean'
+          ? hideOthersOverride
+          : stateRef.current.isolateHideOthers);
       const descendingAboveCeiling = Boolean(
         eng.tourEntryTween && camera.position.y > 2.95
       );
@@ -952,20 +986,22 @@ export function ThreeViewer({
           FALLBACK_PASTEL_COLORS[idx % FALLBACK_PASTEL_COLORS.length];
       });
 
-      for (const mesh of eng.allMeshes) {
-        const matched = doesMeshMatchFilter(mesh.name || '', aptKey);
+      const list = eng.allRenderables.length > 0 ? eng.allRenderables : eng.allMeshes;
+      for (const obj of list) {
+        const filterName = (obj.userData.filterName as string | undefined) || obj.name || '';
+        const matched = doesMeshMatchFilter(filterName, aptKey);
         const keepFull = isAll || matched;
-        mesh.userData.isSelectedInFilter = keepFull;
+        obj.userData.isSelectedInFilter = keepFull;
 
         if (hideOthers && !keepFull) {
-          mesh.visible = false;
+          obj.visible = false;
         } else {
-          mesh.visible = mesh.userData.isRoof ? roofShouldShow : true;
+          obj.visible = obj.userData.isRoof ? roofShouldShow : true;
         }
 
-        const isRoomFloor = Boolean(mesh.userData.isRoomFloor);
-        const floorApt = (mesh.userData.floorApt as string | undefined)?.toLowerCase();
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const isRoomFloor = Boolean(obj.userData.isRoomFloor);
+        const floorApt = (obj.userData.floorApt as string | undefined)?.toLowerCase();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
 
         for (const mat of mats) {
           if (!mat) continue;
@@ -1421,7 +1457,7 @@ export function ThreeViewer({
           if (match) {
             const owner = match.object.userData.ownerUnit as string;
             setActiveApt(owner);
-            eng.applyIsolation(owner);
+            eng.applyIsolation(owner, stateRef.current.isolateHideOthers);
             eng.rebuildRooms(owner, stateRef.current.showRoomLabels);
             eng.framePerspective(owner);
           }
@@ -1730,6 +1766,7 @@ export function ThreeViewer({
 
         eng.globalBounds = new THREE.Box3().setFromObject(loadedObj);
         eng.allMeshes = [];
+        eng.allRenderables = [];
         eng.roomFloorMeshes = [];
         eng.roomsByApt = {};
 
@@ -1749,83 +1786,89 @@ export function ThreeViewer({
         let detectedCore = false;
 
         loadedObj.traverse((child) => {
-          if (!(child instanceof THREE.Mesh)) return;
-          child.castShadow = true;
-          child.receiveShadow = true;
+          if (!isRenderableObject(child)) return;
 
-          const lowerName = (child.name || '').toLowerCase();
+          const fullName = getHierarchyName(child, loadedObj);
+          const lowerName = fullName.toLowerCase();
           const isColumnOrConcrete =
             /_s_column|\bcolumn\b|flight|landing|_s_roof/i.test(lowerName);
           const isRoof = /(_s_roof|roof|ceiling|سقف)\b/i.test(lowerName);
           const isBaseSlab = /^mesh\d+\s+model$/i.test(lowerName);
-          const roomFloor = detectRoomFloorInfo(child.name, validAptIds);
-          const ownership = detectOwnerUnit(child.name, unitIdsDesc);
 
-          if (ownership.ownerUnit === 'core' || /core|stair|flight|landing/i.test(lowerName)) {
-            detectedCore = true;
-          }
-
-          child.userData.ownerUnit = ownership.ownerUnit;
-          child.userData.isShared = ownership.isShared;
-
+          child.userData.filterName = fullName;
           if (isRoof) {
             child.userData.isRoof = true;
             child.visible = false;
           }
 
-          child.userData.isCollider = !isRoof && !roomFloor && !isBaseSlab;
+          let roomFloor: RoomFloorMeta | null = null;
+          if (child instanceof THREE.Mesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+            roomFloor = detectRoomFloorInfo(fullName, validAptIds);
+            const ownership = detectOwnerUnit(fullName, unitIdsDesc);
 
-          if (roomFloor) {
-            child.userData.isRoomFloor = true;
-            child.userData.floorApt = roomFloor.aptId;
-            child.userData.roomInfo = {
-              aptId: roomFloor.aptId,
-              arabicName: roomFloor.arabicName,
-            };
-            child.position.y += 0.008;
-            eng.roomFloorMeshes.push(child);
+            if (ownership.ownerUnit === 'core' || /core|stair|flight|landing/i.test(lowerName)) {
+              detectedCore = true;
+            }
 
-            const rBox = new THREE.Box3().setFromObject(child);
-            const rSize = rBox.getSize(new THREE.Vector3());
-            const rCenter = rBox.getCenter(new THREE.Vector3());
-            const anchorPt = findFloorInteriorAnchor(child, rCenter);
-            const netArea = computeFloorSurfaceArea(child);
+            child.userData.ownerUnit = ownership.ownerUnit;
+            child.userData.isShared = ownership.isShared;
+            child.userData.isCollider = !isRoof && !roomFloor && !isBaseSlab;
 
-            if (!eng.roomsByApt[roomFloor.aptId]) eng.roomsByApt[roomFloor.aptId] = [];
-            eng.roomsByApt[roomFloor.aptId].push({
-              mesh: child,
-              aptId: roomFloor.aptId,
-              arabicName: roomFloor.arabicName,
-              lengthM: Math.max(rSize.x, rSize.z),
-              widthM: Math.min(rSize.x, rSize.z),
-              netArea: netArea > 0.1 ? netArea : rSize.x * rSize.z,
-              center: anchorPt,
-              safeEyePos: new THREE.Vector3(anchorPt.x, EYE_HEIGHT, anchorPt.z),
-            });
+            if (roomFloor) {
+              child.userData.isRoomFloor = true;
+              child.userData.floorApt = roomFloor.aptId;
+              child.userData.roomInfo = {
+                aptId: roomFloor.aptId,
+                arabicName: roomFloor.arabicName,
+              };
+              child.position.y += 0.008;
+              eng.roomFloorMeshes.push(child);
+
+              const rBox = new THREE.Box3().setFromObject(child);
+              const rSize = rBox.getSize(new THREE.Vector3());
+              const rCenter = rBox.getCenter(new THREE.Vector3());
+              const anchorPt = findFloorInteriorAnchor(child, rCenter);
+              const netArea = computeFloorSurfaceArea(child);
+
+              if (!eng.roomsByApt[roomFloor.aptId]) eng.roomsByApt[roomFloor.aptId] = [];
+              eng.roomsByApt[roomFloor.aptId].push({
+                mesh: child,
+                aptId: roomFloor.aptId,
+                arabicName: roomFloor.arabicName,
+                lengthM: Math.max(rSize.x, rSize.z),
+                widthM: Math.min(rSize.x, rSize.z),
+                netArea: netArea > 0.1 ? netArea : rSize.x * rSize.z,
+                center: anchorPt,
+                safeEyePos: new THREE.Vector3(anchorPt.x, EYE_HEIGHT, anchorPt.z),
+              });
+            }
           }
 
           const cloneMeshMaterial = (srcMat?: THREE.Material): THREE.Material => {
             const mat = srcMat
               ? srcMat.clone()
               : new THREE.MeshPhongMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide });
-            mat.side = THREE.DoubleSide;
             const std = mat as THREE.MeshPhongMaterial;
 
-            if (roomFloor && std.color) {
-              mat.polygonOffset = true;
-              mat.polygonOffsetFactor = -1;
-              mat.polygonOffsetUnits = -1;
-              const hsl = { h: 0, s: 0, l: 0 };
-              std.color.getHSL(hsl);
-              std.color.setHSL(
-                hsl.h,
-                hsl.s * 0.52,
-                Math.min(0.84, hsl.l + (1 - hsl.l) * 0.34)
-              );
-            }
-
-            if ((isColumnOrConcrete || /concrete/i.test(mat.name || '')) && std.color) {
-              std.color.setHex(CONCRETE_GRAY_HEX);
+            if (child instanceof THREE.Mesh) {
+              mat.side = THREE.DoubleSide;
+              if (roomFloor && std.color) {
+                mat.polygonOffset = true;
+                mat.polygonOffsetFactor = -1;
+                mat.polygonOffsetUnits = -1;
+                const hsl = { h: 0, s: 0, l: 0 };
+                std.color.getHSL(hsl);
+                std.color.setHSL(
+                  hsl.h,
+                  hsl.s * 0.52,
+                  Math.min(0.84, hsl.l + (1 - hsl.l) * 0.34)
+                );
+              }
+              if ((isColumnOrConcrete || /concrete/i.test(mat.name || '')) && std.color) {
+                std.color.setHex(CONCRETE_GRAY_HEX);
+              }
             }
 
             eng.materialSnapshots.set(mat, {
@@ -1842,16 +1885,17 @@ export function ThreeViewer({
             child.material = cloneMeshMaterial(child.material);
           }
 
-          eng.allMeshes.push(child);
+          eng.allRenderables.push(child);
+          if (child instanceof THREE.Mesh) eng.allMeshes.push(child);
         });
 
         setHasCoreMeshes(detectedCore);
         scene.add(loadedObj);
 
         buildWallSegments();
-        eng.applyIsolation('all');
+        eng.applyIsolation('all', false);
         eng.rebuildRooms('all', true);
-        eng.syncRoof(false, 'perspective', false);
+        eng.syncRoof(false, 'perspective', false, false);
         captureTopDownMinimapSnapshot();
         eng.drawMinimapBase();
 
@@ -1885,7 +1929,7 @@ export function ThreeViewer({
       window.removeEventListener('resize', handleResize);
       controls.dispose();
       renderer.dispose();
-      eng.allMeshes.forEach((obj) => {
+      eng.allRenderables.forEach((obj) => {
         obj.geometry?.dispose();
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         mats.forEach((m) => m?.dispose());
@@ -1899,7 +1943,7 @@ export function ThreeViewer({
     setActiveApt(aptKey);
     const eng = engineRef.current;
     if (!eng) return;
-    eng.applyIsolation(aptKey);
+    eng.applyIsolation(aptKey, isolateHideOthers);
     eng.rebuildRooms(aptKey, showRoomLabels);
     if (camMode === 'perspective') {
       eng.framePerspective(aptKey);
