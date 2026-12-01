@@ -96,10 +96,10 @@ export function PlanGallery() {
             />
             <div>
               <span className="block text-xl font-extrabold tracking-tight text-[#DFC080] sm:text-2xl">
-                سيتي سويد
+                شركة البرو
               </span>
               <span className="hidden text-xs text-[#A99EBE] sm:block">
-                مشروع مؤسسة السويد التجارية · تسويق PRO عقارات
+                للاستثمار والتطوير العقاري · مشروع سيتي سويد
               </span>
             </div>
           </div>
@@ -193,25 +193,26 @@ export function PlanGallery() {
 
         {/* 3. شريط أرقام المشروع بخلفية بنفسجية دافئة متباينة */}
         <section className="w-full border-y border-[#CBB07A]/25 bg-[#25183F]">
-          <div className="mx-auto grid max-w-[1380px] grid-cols-2 sm:grid-cols-4">
-            <div className="border-b border-l border-[#CBB07A]/20 px-5 py-5 text-center sm:border-b-0 sm:py-6">
+          <div className="mx-auto grid max-w-[1380px] grid-cols-3">
+            <div className="border-l border-[#CBB07A]/20 px-4 py-5 text-center sm:px-5 sm:py-6">
               <span className="block text-2xl font-extrabold text-[#DFC080]">68</span>
               <span className="mt-1 block text-xs font-medium text-[#D7CFE4] sm:text-sm">
                 شقة سكنية
               </span>
             </div>
-            <div className="border-b border-[#CBB07A]/20 px-5 py-5 text-center sm:border-b-0 sm:border-l sm:py-6">
+            <div className="border-l border-[#CBB07A]/20 px-4 py-5 text-center sm:px-5 sm:py-6">
               <span className="block text-2xl font-extrabold text-[#FFFFFF]">6</span>
               <span className="mt-1 block text-xs font-medium text-[#D7CFE4] sm:text-sm">
                 طوابق سكنية
               </span>
             </div>
-            <div className="border-l border-[#CBB07A]/20 px-5 py-5 text-center sm:py-6">
+            <div className="px-4 py-5 text-center sm:px-5 sm:py-6">
               <span className="block text-2xl font-extrabold text-[#FFFFFF]">4</span>
               <span className="mt-1 block text-xs font-medium text-[#D7CFE4] sm:text-sm">
                 مداخل بمصاعد
               </span>
             </div>
+            {/* مخفي مؤقتاً لحين تفعيله لاحقاً:
             <div className="px-5 py-5 text-center sm:py-6">
               <span dir="ltr" className="block text-2xl font-extrabold text-[#6FC4A2]">
                 35,000$
@@ -220,6 +221,7 @@ export function PlanGallery() {
                 تبدأ الأسعار من
               </span>
             </div>
+            */}
           </div>
         </section>
 
