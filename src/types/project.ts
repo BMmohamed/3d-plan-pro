@@ -5,6 +5,7 @@ export type ApartmentStatus = 'available' | 'reserved' | 'sold';
 export interface ApartmentFloorPrice {
   floor: string;
   price: string;
+  status?: ApartmentStatus;
 }
 
 export interface ApartmentUnit {

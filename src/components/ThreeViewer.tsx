@@ -514,7 +514,13 @@ export function ThreeViewer({
         grossArea: apt.area,
         description: apt.rooms || '',
         floorPrices: Array.isArray(apt.floorPrices)
-          ? apt.floorPrices.filter((fp) => fp.floor?.trim() || fp.price?.trim())
+          ? apt.floorPrices.filter(
+              (fp) =>
+                fp.floor?.trim() ||
+                fp.price?.trim() ||
+                fp.status === 'sold' ||
+                fp.status === 'reserved'
+            )
           : [],
       };
     }
@@ -2148,20 +2154,53 @@ export function ThreeViewer({
                       {selectedSummary.floorPrices.length === 1 ? 'طابق' : 'طوابق'}
                     </span>
                   </div>
-                  <div className="max-h-36 space-y-1.5 overflow-y-auto pr-0.5">
-                    {selectedSummary.floorPrices.map((fp, idx) => (
-                      <div
-                        key={`${fp.floor}-${idx}`}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="font-bold text-slate-700">
-                          {fp.floor || `طابق ${idx + 1}`}
-                        </span>
-                        <span dir="auto" className="font-extrabold text-amber-800">
-                          {fp.price || '—'}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="max-h-40 space-y-1.5 overflow-y-auto pr-0.5">
+                    {selectedSummary.floorPrices.map((fp, idx) => {
+                      const cleanPrice = (fp.price ?? '').trim();
+                      const isSold =
+                        fp.status === 'sold' || /^(مباع|مباعة)$/i.test(cleanPrice);
+                      const isReserved =
+                        !isSold &&
+                        (fp.status === 'reserved' || /^(محجوز|محجوزة)$/i.test(cleanPrice));
+
+                      return (
+                        <div
+                          key={`${fp.floor}-${idx}`}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-xs ${
+                            isSold
+                              ? 'border-rose-500/25 bg-rose-500/10'
+                              : isReserved
+                                ? 'border-orange-500/25 bg-orange-500/10'
+                                : 'border-amber-500/25 bg-amber-500/10'
+                          }`}
+                        >
+                          <span className="font-bold text-slate-700">
+                            {fp.floor || `طابق ${idx + 1}`}
+                          </span>
+
+                          {isSold ? (
+                            <span className="rounded-lg bg-rose-600 px-2 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
+                              مباع
+                            </span>
+                          ) : isReserved ? (
+                            <span className="flex items-center gap-1.5">
+                              {cleanPrice && (
+                                <span dir="auto" className="font-extrabold text-amber-800">
+                                  {cleanPrice}
+                                </span>
+                              )}
+                              <span className="rounded-lg bg-amber-600 px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm">
+                                محجوز
+                              </span>
+                            </span>
+                          ) : (
+                            <span dir="auto" className="font-extrabold text-amber-800">
+                              {cleanPrice || '—'}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

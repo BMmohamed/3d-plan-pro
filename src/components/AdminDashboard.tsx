@@ -374,7 +374,7 @@ export function AdminDashboard() {
       const next = prev.apartments.map((item, i) => {
         if (i !== aptIdx) return item;
         const currentPrices = item.floorPrices ? [...item.floorPrices] : [];
-        currentPrices.push({ floor: '', price: '' });
+        currentPrices.push({ floor: '', price: '', status: 'available' });
         return { ...item, floorPrices: currentPrices };
       });
       return { ...prev, apartments: next };
@@ -384,7 +384,7 @@ export function AdminDashboard() {
   const updateFloorPriceRow = (
     aptIdx: number,
     priceIdx: number,
-    patch: { floor?: string; price?: string }
+    patch: { floor?: string; price?: string; status?: ApartmentStatus }
   ) => {
     setForm((prev) => {
       const next = prev.apartments.map((item, i) => {
@@ -434,7 +434,12 @@ export function AdminDashboard() {
         ...a,
         netArea: a.netArea ?? '',
         areaWithWajiba: a.areaWithWajiba ?? a.area ?? '',
-        floorPrices: a.floorPrices ? a.floorPrices.map((fp) => ({ ...fp })) : [],
+        floorPrices: a.floorPrices
+          ? a.floorPrices.map((fp) => ({
+              ...fp,
+              status: fp.status ?? 'available',
+            }))
+          : [],
       })),
     });
     setQuickAptsText(plan.apartments.map((a) => a.id).join(', '));
@@ -480,8 +485,15 @@ export function AdminDashboard() {
             .map((fp) => ({
               floor: fp.floor.trim(),
               price: fp.price.trim(),
+              status: (fp.status ?? 'available') as ApartmentStatus,
             }))
-            .filter((fp) => fp.floor.length > 0 || fp.price.length > 0);
+            .filter(
+              (fp) =>
+                fp.floor.length > 0 ||
+                fp.price.length > 0 ||
+                fp.status === 'sold' ||
+                fp.status === 'reserved'
+            );
 
           return {
             ...a,
@@ -1475,40 +1487,78 @@ export function AdminDashboard() {
                       </div>
 
                       {apt.floorPrices && apt.floorPrices.length > 0 && (
-                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                          {apt.floorPrices.map((fp, pIdx) => (
-                            <div
-                              key={pIdx}
-                              className="flex items-center gap-1.5 rounded-xl border border-amber-500/20 bg-white/90 p-1.5 dark:border-white/10 dark:bg-slate-950/90"
-                            >
-                              <input
-                                type="text"
-                                value={fp.floor}
-                                onChange={(e) =>
-                                  updateFloorPriceRow(idx, pIdx, { floor: e.target.value })
-                                }
-                                placeholder="الطابق (مثلاً: الأول)"
-                                className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs outline-none focus:border-amber-500 dark:border-white/10 dark:text-white"
-                              />
-                              <input
-                                type="text"
-                                value={fp.price}
-                                onChange={(e) =>
-                                  updateFloorPriceRow(idx, pIdx, { price: e.target.value })
-                                }
-                                placeholder="السعر (42,000$)"
-                                className="min-w-0 w-28 rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs font-bold outline-none focus:border-amber-500 dark:border-white/10 dark:text-amber-300"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => removeFloorPriceRow(idx, pIdx)}
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/10"
-                                title="حذف السعر"
+                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {apt.floorPrices.map((fp, pIdx) => {
+                            const rowStatus: ApartmentStatus = fp.status ?? 'available';
+                            const isSold = rowStatus === 'sold';
+                            return (
+                              <div
+                                key={pIdx}
+                                className={`flex flex-wrap items-center gap-1.5 rounded-xl border p-1.5 ${
+                                  isSold
+                                    ? 'border-rose-500/35 bg-rose-500/10 dark:border-rose-500/30 dark:bg-rose-950/35'
+                                    : rowStatus === 'reserved'
+                                      ? 'border-orange-500/35 bg-orange-500/10 dark:border-orange-500/30 dark:bg-orange-950/25'
+                                      : 'border-amber-500/20 bg-white/90 dark:border-white/10 dark:bg-slate-950/90'
+                                }`}
                               >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))}
+                                <input
+                                  type="text"
+                                  value={fp.floor}
+                                  onChange={(e) =>
+                                    updateFloorPriceRow(idx, pIdx, { floor: e.target.value })
+                                  }
+                                  placeholder="الطابق (مثلاً: الأول)"
+                                  className="min-w-[90px] flex-1 rounded-lg border border-slate-200 bg-white/75 px-2 py-1 text-xs outline-none focus:border-amber-500 dark:border-white/10 dark:bg-slate-900/70 dark:text-white"
+                                />
+
+                                <select
+                                  value={rowStatus}
+                                  onChange={(e) =>
+                                    updateFloorPriceRow(idx, pIdx, {
+                                      status: e.target.value as ApartmentStatus,
+                                    })
+                                  }
+                                  className={`rounded-lg border px-1.5 py-1 text-[11px] font-bold outline-none ${
+                                    isSold
+                                      ? 'border-rose-500/40 bg-rose-600 text-white'
+                                      : rowStatus === 'reserved'
+                                        ? 'border-orange-500/40 bg-amber-600 text-white'
+                                        : 'border-slate-200 bg-white text-slate-700 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200'
+                                  }`}
+                                >
+                                  <option value="available">متاح (بسعر)</option>
+                                  <option value="sold">مباع</option>
+                                  <option value="reserved">محجوز</option>
+                                </select>
+
+                                {isSold ? (
+                                  <span className="flex h-[26px] w-24 items-center justify-center rounded-lg bg-rose-500/15 px-2 text-[11px] font-extrabold text-rose-700 dark:text-rose-300">
+                                    مباعة
+                                  </span>
+                                ) : (
+                                  <input
+                                    type="text"
+                                    value={fp.price}
+                                    onChange={(e) =>
+                                      updateFloorPriceRow(idx, pIdx, { price: e.target.value })
+                                    }
+                                    placeholder="السعر (42,000$)"
+                                    className="min-w-0 w-24 rounded-lg border border-slate-200 bg-white/75 px-2 py-1 text-xs font-bold outline-none focus:border-amber-500 dark:border-white/10 dark:bg-slate-900/70 dark:text-amber-300"
+                                  />
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => removeFloorPriceRow(idx, pIdx)}
+                                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/10"
+                                  title="حذف الطابق"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
