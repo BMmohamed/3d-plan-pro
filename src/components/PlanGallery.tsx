@@ -95,11 +95,14 @@ export function PlanGallery() {
               className="h-11 w-11 object-contain sm:h-12 sm:w-12"
             />
             <div>
-              <span className="block text-xl font-extrabold tracking-tight text-[#DFC080] sm:text-2xl">
-                شركة البرو
+              <span
+                dir="ltr"
+                className="inline-block text-xl font-extrabold tracking-wide text-[#DFC080] sm:text-2xl"
+              >
+                PRO
               </span>
               <span className="hidden text-xs text-[#A99EBE] sm:block">
-                للاستثمار والتطوير العقاري · مشروع سيتي سويد
+                للاستثمار والتطوير العقاري
               </span>
             </div>
           </div>
@@ -191,37 +194,33 @@ export function PlanGallery() {
           </div>
         </section>
 
-        {/* 3. شريط أرقام المشروع بخلفية بنفسجية دافئة متباينة */}
+        {/* 3. شريط مزايا الاستعراض المعماري بخلفية بنفسجية دافئة */}
         <section className="w-full border-y border-[#CBB07A]/25 bg-[#25183F]">
-          <div className="mx-auto grid max-w-[1380px] grid-cols-3">
-            <div className="border-l border-[#CBB07A]/20 px-4 py-5 text-center sm:px-5 sm:py-6">
-              <span className="block text-2xl font-extrabold text-[#DFC080]">68</span>
-              <span className="mt-1 block text-xs font-medium text-[#D7CFE4] sm:text-sm">
-                شقة سكنية
+          <div className="mx-auto grid max-w-[1380px] grid-cols-1 divide-y divide-[#CBB07A]/20 sm:grid-cols-3 sm:divide-y-0 sm:divide-x sm:divide-x-reverse">
+            <div className="px-6 py-5 text-center sm:py-6">
+              <span className="block text-sm font-extrabold text-[#DFC080] sm:text-base">
+                استعراض ثلاثي الأبعاد 3D
+              </span>
+              <span className="mt-1 block text-xs text-[#D7CFE4]">
+                معاينة تفاعلية للوحدات السكنية من جميع الزوايا
               </span>
             </div>
-            <div className="border-l border-[#CBB07A]/20 px-4 py-5 text-center sm:px-5 sm:py-6">
-              <span className="block text-2xl font-extrabold text-[#FFFFFF]">6</span>
-              <span className="mt-1 block text-xs font-medium text-[#D7CFE4] sm:text-sm">
-                طوابق سكنية
+            <div className="px-6 py-5 text-center sm:py-6">
+              <span className="block text-sm font-extrabold text-[#FFFFFF] sm:text-base">
+                جولة داخلية واقعية 360°
+              </span>
+              <span className="mt-1 block text-xs text-[#D7CFE4]">
+                تجول داخل الغرف بحرية وتعرف على أبعادها الدقيقة
               </span>
             </div>
-            <div className="px-4 py-5 text-center sm:px-5 sm:py-6">
-              <span className="block text-2xl font-extrabold text-[#FFFFFF]">4</span>
-              <span className="mt-1 block text-xs font-medium text-[#D7CFE4] sm:text-sm">
-                مداخل بمصاعد
+            <div className="px-6 py-5 text-center sm:py-6">
+              <span className="block text-sm font-extrabold text-[#FFFFFF] sm:text-base">
+                تفاصيل المساحات والأسعار
+              </span>
+              <span className="mt-1 block text-xs text-[#D7CFE4]">
+                المساحة الصافية ومع الوجيبة وأسعار كل طابق بوضوح
               </span>
             </div>
-            {/* مخفي مؤقتاً لحين تفعيله لاحقاً:
-            <div className="px-5 py-5 text-center sm:py-6">
-              <span dir="ltr" className="block text-2xl font-extrabold text-[#6FC4A2]">
-                35,000$
-              </span>
-              <span className="mt-1 block text-xs font-medium text-[#D7CFE4] sm:text-sm">
-                تبدأ الأسعار من
-              </span>
-            </div>
-            */}
           </div>
         </section>
 
