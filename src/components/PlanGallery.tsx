@@ -95,11 +95,8 @@ export function PlanGallery() {
               className="h-11 w-11 object-contain sm:h-12 sm:w-12"
             />
             <div>
-              <span
-                dir="ltr"
-                className="inline-block text-xl font-extrabold tracking-wide text-[#DFC080] sm:text-2xl"
-              >
-                PRO
+              <span className="block text-xl font-extrabold tracking-tight text-[#DFC080] sm:text-2xl">
+                شركة PRO
               </span>
               <span className="hidden text-xs text-[#A99EBE] sm:block">
                 للاستثمار والتطوير العقاري
