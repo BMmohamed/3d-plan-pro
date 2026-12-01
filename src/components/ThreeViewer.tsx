@@ -6,10 +6,17 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import {
+  ArrowDown,
+  ArrowLeft,
   ArrowRight,
+  ArrowUp,
   BookOpen,
   Box,
+  ChevronDown,
+  ChevronUp,
   Download,
+  Eye,
+  EyeOff,
   Home,
   Layers,
   Map as MapIcon,
@@ -37,6 +44,19 @@ interface ThreeViewerProps {
 
 type CamMode = 'perspective' | 'top90' | 'tour360';
 type BrochureMode = 'closed' | 'compact' | 'expanded' | 'fullscreen';
+type CameraLensKey = '0.6x' | '0.8x' | '1x';
+
+function computeTargetFov(mode: CamMode, lens: CameraLensKey, aspect: number): number {
+  if (mode === 'top90') return 44;
+  // Boost vertical FOV on portrait phones so rooms keep the wide 0.6x smartphone camera feel
+  const portraitBoost = aspect > 0 && aspect < 0.9 ? (1 - Math.max(0.42, aspect)) * 22 : 0;
+  if (mode === 'tour360') {
+    const base = lens === '0.6x' ? 92 : lens === '0.8x' ? TOUR_FOV : 62;
+    return Math.min(108, Math.round(base + portraitBoost));
+  }
+  const base = lens === '0.6x' ? 66 : lens === '0.8x' ? 54 : 46;
+  return Math.min(82, Math.round(base + portraitBoost * 0.55));
+}
 
 interface MaterialSnapshot {
   origColor: THREE.Color;
@@ -386,6 +406,12 @@ export function ThreeViewer({
   const [minimapForced, setMinimapForced] = useState<boolean | null>(null);
   const [minimapExpanded, setMinimapExpanded] = useState(false);
   const [minimapAutoZoom, setMinimapAutoZoom] = useState(true);
+  const [minimapBodyCollapsed, setMinimapBodyCollapsed] = useState(false);
+  const [summaryCollapsed, setSummaryCollapsed] = useState(false);
+  const [tourPanelCollapsed, setTourPanelCollapsed] = useState(false);
+  const [bottomDockCollapsed, setBottomDockCollapsed] = useState(false);
+  const [mobileDpadVisible, setMobileDpadVisible] = useState(true);
+  const [cameraLens, setCameraLens] = useState<CameraLensKey>('0.8x');
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
 
   const [brochureMode, setBrochureMode] = useState<BrochureMode>('closed');
@@ -466,6 +492,7 @@ export function ThreeViewer({
     tourDetectedApt: '',
     minimapVisible: false,
     minimapAutoZoom: true,
+    cameraLens: '0.8x' as CameraLensKey,
     brochureMode: 'closed' as BrochureMode,
   });
 
@@ -491,6 +518,7 @@ export function ThreeViewer({
       tourDetectedApt,
       minimapVisible,
       minimapAutoZoom,
+      cameraLens,
       brochureMode,
     };
   }, [
@@ -507,6 +535,7 @@ export function ThreeViewer({
     tourDetectedApt,
     minimapVisible,
     minimapAutoZoom,
+    cameraLens,
     brochureMode,
   ]);
 
@@ -839,7 +868,7 @@ export function ThreeViewer({
     function tweenCameraTo(
       toPos: THREE.Vector3,
       toTarget: THREE.Vector3,
-      toFov = PERSPECTIVE_FOV,
+      toFov = computeTargetFov('perspective', stateRef.current.cameraLens, camera.aspect),
       duration = 620
     ) {
       eng.cameraTween = {
@@ -866,7 +895,11 @@ export function ThreeViewer({
       );
       controls.enabled = true;
       controls.maxPolarAngle = Math.PI * 0.49;
-      tweenCameraTo(targetPos, center, PERSPECTIVE_FOV);
+      tweenCameraTo(
+        targetPos,
+        center,
+        computeTargetFov('perspective', stateRef.current.cameraLens, camera.aspect)
+      );
     };
 
     eng.frameTop90 = (aptKey: string) => {
@@ -966,6 +999,10 @@ export function ThreeViewer({
       setCamMode('tour360');
       stateRef.current.camMode = 'tour360';
       stateRef.current.awaitingTourPlacement = false;
+      if (typeof window !== 'undefined' && window.innerWidth < 640) {
+        setSummaryCollapsed(true);
+        setTourPanelCollapsed(true);
+      }
 
       eng.cameraTween = null;
       controls.enabled = false;
@@ -993,7 +1030,7 @@ export function ThreeViewer({
         fromQuat: camera.quaternion.clone(),
         toQuat: targetQuat,
         fromFov: camera.fov,
-        toFov: TOUR_FOV,
+        toFov: computeTargetFov('tour360', stateRef.current.cameraLens, camera.aspect),
         roofActivated: false,
       };
 
@@ -1780,6 +1817,10 @@ export function ThreeViewer({
             const owner = match.object.userData.ownerUnit as string;
             setActiveApt(owner);
             stateRef.current.activeApt = owner;
+            if (typeof window !== 'undefined' && window.innerWidth < 640) {
+              setSummaryCollapsed(false);
+              setMinimapBodyCollapsed(true);
+            }
             eng.applyIsolation(owner, stateRef.current.isolateHideOthers);
             eng.rebuildRooms(owner, stateRef.current.showRoomLabels);
             eng.framePerspective(owner);
@@ -1906,6 +1947,18 @@ export function ThreeViewer({
           !stateRef.current.awaitingTourPlacement &&
           !eng.cameraTween;
         controls.update();
+      }
+
+      if (!eng.cameraTween && !eng.tourEntryTween) {
+        const targetFov = computeTargetFov(
+          stateRef.current.camMode,
+          stateRef.current.cameraLens,
+          camera.aspect
+        );
+        if (Math.abs(camera.fov - targetFov) > 0.08) {
+          camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-10 * dt));
+          camera.updateProjectionMatrix();
+        }
       }
 
       renderer.render(scene, camera);
@@ -2297,6 +2350,11 @@ export function ThreeViewer({
 
   const handleSelectApartment = (aptKey: string) => {
     setActiveApt(aptKey);
+    const isPhone = typeof window !== 'undefined' && window.innerWidth < 640;
+    if (isPhone && aptKey !== 'all' && camMode !== 'tour360') {
+      setSummaryCollapsed(false);
+      setMinimapBodyCollapsed(true);
+    }
     const eng = engineRef.current;
     if (!eng) return;
     stateRef.current.activeApt = aptKey;
@@ -2370,13 +2428,13 @@ export function ThreeViewer({
       <div ref={roomLabelsRef} className="pointer-events-none fixed inset-0 z-10 overflow-hidden" />
 
       {/* Top Bar: Back Button + Project Title + Sun Slider + Browser Fullscreen */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-3 p-4 sm:p-5">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2.5">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-3 sm:gap-3 sm:p-5">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           {showBackButton && onBack && (
             <button
               type="button"
               onClick={onBack}
-              className="group flex items-center gap-2 rounded-2xl border border-[#c8a45e]/45 bg-[#1d1030]/88 px-4 py-2.5 text-xs font-bold text-[#f3eee6] shadow-xl backdrop-blur-xl transition hover:bg-[#2a1945] sm:text-sm"
+              className="group flex items-center gap-1.5 rounded-2xl border border-[#c8a45e]/45 bg-[#1d1030]/88 px-3 py-2 text-xs font-bold text-[#f3eee6] shadow-xl backdrop-blur-xl transition hover:bg-[#2a1945] sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm"
             >
               <ArrowRight className="h-4 w-4 text-[#c8a45e] transition-transform group-hover:translate-x-0.5" />
               <span>العودة إلى الرئيسية</span>
@@ -2394,15 +2452,15 @@ export function ThreeViewer({
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-2">
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
           {/* Sun Angle Slider (15° - 165°) */}
-          <div className="flex items-center gap-2.5 rounded-2xl border border-white/90 bg-white/85 px-3.5 py-2 shadow-lg shadow-sky-900/10 backdrop-blur-xl">
-            <span className="text-base leading-none text-amber-500" title="زاوية الشمس">
+          <div className="flex items-center gap-2 rounded-2xl border border-white/90 bg-white/85 px-2.5 py-1.5 shadow-lg shadow-sky-900/10 backdrop-blur-xl sm:gap-2.5 sm:px-3.5 sm:py-2">
+            <span className="text-sm leading-none text-amber-500 sm:text-base" title="زاوية الشمس">
               ☀️
             </span>
             <div className="flex flex-col">
-              <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-slate-700">
-                <span>زاوية الشمس</span>
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-700 sm:gap-3 sm:text-[11px]">
+                <span className="hidden sm:inline">زاوية الشمس</span>
                 <span className="font-mono text-sky-700">{sunAngle}°</span>
               </div>
               <input
@@ -2412,7 +2470,7 @@ export function ThreeViewer({
                 step={1}
                 value={sunAngle}
                 onChange={(e) => setSunAngle(Number(e.target.value))}
-                className="h-1.5 w-24 cursor-pointer rounded-lg accent-sky-600 sm:w-32"
+                className="h-1.5 w-16 cursor-pointer rounded-lg accent-sky-600 sm:w-32"
               />
             </div>
           </div>
@@ -2421,34 +2479,72 @@ export function ThreeViewer({
             type="button"
             onClick={toggleBrowserFullscreen}
             title="ملء الشاشة"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#c8a45e]/35 bg-[#1d1030]/85 text-[#e6c684] shadow-lg backdrop-blur-xl transition hover:bg-[#2a1945]"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#c8a45e]/35 bg-[#1d1030]/85 text-[#e6c684] shadow-lg backdrop-blur-xl transition hover:bg-[#2a1945] sm:h-10 sm:w-10"
           >
             {isBrowserFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
         </div>
       </div>
 
-      {/* Right Side Stack: Apartment Summary Card + 360° Tour Helper */}
-      {!loading && !errorMsg && (
-        <div className="pointer-events-none fixed right-4 top-20 z-20 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3 sm:right-6 sm:top-24 sm:w-80">
+      {/* Right Side Stack (Desktop) / Unified Top Drawer Stack (Mobile) */}
+      {!loading && !errorMsg && (selectedSummary || camMode === 'tour360') && (
+        <div className="pointer-events-none fixed inset-x-3 top-14 z-20 flex flex-col gap-2 sm:inset-x-auto sm:right-6 sm:top-24 sm:w-80 sm:gap-3">
           {selectedSummary && (
-            <div className="pointer-events-auto rounded-2xl border border-white/90 bg-white/85 p-4 shadow-xl shadow-sky-900/10 backdrop-blur-xl">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="font-mono text-[11px] font-bold uppercase text-sky-600">
+            summaryCollapsed ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSummaryCollapsed(false);
+                  if (typeof window !== 'undefined' && window.innerWidth < 640) {
+                    setMinimapBodyCollapsed(true);
+                    setTourPanelCollapsed(true);
+                  }
+                }}
+                className="pointer-events-auto flex w-full items-center justify-between gap-2 rounded-2xl border border-white/90 bg-white/88 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-lg shadow-sky-900/10 backdrop-blur-xl transition hover:bg-white"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase text-sky-600">
                     {selectedSummary.code}
                   </span>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    {selectedSummary.name}
-                  </h2>
-                  {selectedSummary.subtitle && (
-                    <p className="text-[11px] text-slate-500">{selectedSummary.subtitle}</p>
-                  )}
+                  <span className="font-extrabold text-slate-900">{selectedSummary.name}</span>
+                  <span className="rounded-lg bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                    {selectedSummary.netAreaText}
+                  </span>
                 </div>
-                <span className="rounded-xl bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-700">
-                  {selectedSummary.roomsCount} فراغات
+                <span className="inline-flex items-center gap-1 rounded-lg bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                  <span>عرض التفاصيل</span>
+                  <ChevronDown className="h-3.5 w-3.5" />
                 </span>
-              </div>
+              </button>
+            ) : (
+              <div className="pointer-events-auto max-h-[50vh] overflow-y-auto rounded-2xl border border-white/90 bg-white/90 p-3.5 shadow-xl shadow-sky-900/10 backdrop-blur-xl sm:max-h-[75vh] sm:p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-mono text-[11px] font-bold uppercase text-sky-600">
+                      {selectedSummary.code}
+                    </span>
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      {selectedSummary.name}
+                    </h2>
+                    {selectedSummary.subtitle && (
+                      <p className="text-[11px] text-slate-500">{selectedSummary.subtitle}</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-xl bg-sky-500/15 px-2 py-1 text-[10px] font-bold text-sky-700 sm:px-2.5 sm:text-[11px]">
+                      {selectedSummary.roomsCount} فراغات
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSummaryCollapsed(true)}
+                      title="تصغير / إخفاء بطاقة الشقة"
+                      className="flex items-center gap-0.5 rounded-xl bg-slate-900/5 px-2 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-900/10 hover:text-slate-900"
+                    >
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      <span>إخفاء</span>
+                    </button>
+                  </div>
+                </div>
 
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
@@ -2569,102 +2665,121 @@ export function ThreeViewer({
                   جولة 360°
                 </button>
               </div>
-            </div>
+              </div>
+            )
           )}
 
           {camMode === 'tour360' && (
-            <div className="pointer-events-auto rounded-2xl border border-white/90 bg-white/85 p-3.5 shadow-xl shadow-sky-900/10 backdrop-blur-xl">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-sky-700">جولة داخلية 360°</span>
-                <span className="rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                  ارتفاع 1.70 م
+            tourPanelCollapsed ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setTourPanelCollapsed(false);
+                  if (typeof window !== 'undefined' && window.innerWidth < 640) {
+                    setSummaryCollapsed(true);
+                    setMinimapBodyCollapsed(true);
+                  }
+                }}
+                className="pointer-events-auto flex w-full items-center justify-between gap-2 rounded-2xl border border-white/90 bg-white/88 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-lg shadow-sky-900/10 backdrop-blur-xl transition hover:bg-white"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  <span className="font-extrabold text-sky-800">جولة 360°</span>
+                  <span className="max-w-[140px] truncate text-[11px] text-slate-600">
+                    • {tourCurrentUnit}
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-lg bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                  <span>إعدادات</span>
+                  <ChevronDown className="h-3.5 w-3.5" />
                 </span>
-              </div>
+              </button>
+            ) : (
+              <div className="pointer-events-auto rounded-2xl border border-white/90 bg-white/90 p-3.5 shadow-xl shadow-sky-900/10 backdrop-blur-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-sky-700">جولة داخلية 360°</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                      1.70 م
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTourPanelCollapsed(true)}
+                      title="تصغير لوحة الجولة"
+                      className="flex items-center gap-0.5 rounded-lg bg-slate-900/5 px-2 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-900/10 hover:text-slate-900"
+                    >
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      <span>إخفاء</span>
+                    </button>
+                  </div>
+                </div>
 
-              <div className="mt-2 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3 py-2">
-                <div className="text-[10px] font-semibold text-slate-500">موقعك الحالي</div>
-                <div className="text-xs font-extrabold text-sky-800">{tourCurrentUnit}</div>
-              </div>
+                <div className="mt-2 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3 py-2">
+                  <div className="text-[10px] font-semibold text-slate-500">موقعك الحالي</div>
+                  <div className="text-xs font-extrabold text-sky-800">{tourCurrentUnit}</div>
+                </div>
 
-              <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
-                اسحب للالتفاف 360°، أو اضغط <kbd className="rounded border border-slate-300 bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-bold text-slate-800">Space</kbd> للالتفاف الحر بالماوس كألعاب الشوتر، واستخدم الأسهم أو WASD للتنقل.
-              </p>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
+                  اسحب للالتفاف 360°، أو اضغط{' '}
+                  <kbd className="rounded border border-slate-300 bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-bold text-slate-800">
+                    Space
+                  </kbd>{' '}
+                  للالتفاف الحر بالماوس، واستخدم الأسهم أو WASD للتنقل.
+                </p>
 
-              <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
-                <span className="text-[11px] font-bold text-slate-700">الالتفاف الحر (زر Space)</span>
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.setFreeLook(!tourFreeLook)}
-                  className={`rounded-lg px-2.5 py-1 text-[10px] font-bold text-white transition ${
-                    tourFreeLook
-                      ? 'bg-sky-600 hover:bg-sky-700'
-                      : 'bg-slate-600 hover:bg-slate-700'
-                  }`}
-                >
-                  {tourFreeLook ? 'مفعّل' : 'متوقف'}
-                </button>
-              </div>
+                {/* Wide-angle Camera Lens Selector */}
+                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
+                  <span className="text-[11px] font-bold text-slate-700">عدسة الكاميرا</span>
+                  <div className="flex items-center gap-1" dir="ltr">
+                    {(['0.6x', '0.8x', '1x'] as const).map((lens) => (
+                      <button
+                        key={lens}
+                        type="button"
+                        onClick={() => setCameraLens(lens)}
+                        className={`rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold transition ${
+                          cameraLens === lens
+                            ? 'bg-sky-600 text-white shadow-sm'
+                            : 'bg-white/75 text-slate-700 hover:bg-sky-500/15'
+                        }`}
+                        title={lens === '0.6x' ? 'عدسة واسعة جداً لإظهار اتساع المكان' : undefined}
+                      >
+                        {lens}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-              <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
-                <span className="text-[11px] font-bold text-slate-700">تصادم الجدران</span>
-                <button
-                  type="button"
-                  onClick={() => setWallCollisionEnabled((v) => !v)}
-                  className={`rounded-lg px-2.5 py-1 text-[10px] font-bold text-white transition ${
-                    wallCollisionEnabled
-                      ? 'bg-emerald-600 hover:bg-emerald-700'
-                      : 'bg-amber-600 hover:bg-amber-700'
-                  }`}
-                >
-                  {wallCollisionEnabled ? 'مفعّل' : 'متوقف'}
-                </button>
-              </div>
+                <div className="mt-1.5 hidden items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5 sm:flex">
+                  <span className="text-[11px] font-bold text-slate-700">الالتفاف الحر (Space)</span>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.setFreeLook(!tourFreeLook)}
+                    className={`rounded-lg px-2.5 py-1 text-[10px] font-bold text-white transition ${
+                      tourFreeLook
+                        ? 'bg-sky-600 hover:bg-sky-700'
+                        : 'bg-slate-600 hover:bg-slate-700'
+                    }`}
+                  >
+                    {tourFreeLook ? 'مفعّل' : 'متوقف'}
+                  </button>
+                </div>
 
-              <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
-                <div />
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    if (engineRef.current) engineRef.current.activePadDir = 'forward';
-                  }}
-                  className="rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
-                >
-                  أمام
-                </button>
-                <div />
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    if (engineRef.current) engineRef.current.activePadDir = 'right';
-                  }}
-                  className="rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
-                >
-                  يمين
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    if (engineRef.current) engineRef.current.activePadDir = 'backward';
-                  }}
-                  className="rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
-                >
-                  خلف
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    if (engineRef.current) engineRef.current.activePadDir = 'left';
-                  }}
-                  className="rounded-xl bg-slate-900/5 py-1.5 text-xs font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
-                >
-                  يسار
-                </button>
+                <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
+                  <span className="text-[11px] font-bold text-slate-700">تصادم الجدران</span>
+                  <button
+                    type="button"
+                    onClick={() => setWallCollisionEnabled((v) => !v)}
+                    className={`rounded-lg px-2.5 py-1 text-[10px] font-bold text-white transition ${
+                      wallCollisionEnabled
+                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                        : 'bg-amber-600 hover:bg-amber-700'
+                    }`}
+                  >
+                    {wallCollisionEnabled ? 'مفعّل' : 'متوقف'}
+                  </button>
+                </div>
               </div>
-            </div>
+            )
           )}
         </div>
       )}
@@ -2704,268 +2819,515 @@ export function ThreeViewer({
 
       {/* 2D Minimap Card */}
       {minimapVisible && !loading && !errorMsg && (
-        <div
-          className={`pointer-events-auto fixed left-4 top-20 z-20 rounded-2xl border border-white/90 bg-white/88 p-3 shadow-2xl shadow-sky-900/10 backdrop-blur-xl transition-all sm:left-6 sm:top-24 ${
-            minimapExpanded ? 'w-80 sm:w-[440px]' : 'w-64 sm:w-72'
-          }`}
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" />
-              <span className="text-xs font-extrabold text-slate-800">المخطط المصغر 2D</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {(() => {
-                const effectiveFocus =
-                  activeApt !== 'all'
-                    ? activeApt
-                    : camMode === 'tour360' && tourDetectedApt
-                      ? tourDetectedApt
-                      : 'all';
-                const hasUnitFocus =
-                  Boolean(effectiveFocus) &&
-                  effectiveFocus.toLowerCase() !== 'all' &&
-                  effectiveFocus.toLowerCase() !== 'core';
-                const focusLabel =
-                  effectiveFocus === 'all'
-                    ? 'الكل'
-                    : unitMetaMap[effectiveFocus.toLowerCase()]?.label || effectiveFocus;
+        (() => {
+          const effectiveFocus =
+            activeApt !== 'all'
+              ? activeApt
+              : camMode === 'tour360' && tourDetectedApt
+                ? tourDetectedApt
+                : 'all';
+          const hasUnitFocus =
+            Boolean(effectiveFocus) &&
+            effectiveFocus.toLowerCase() !== 'all' &&
+            effectiveFocus.toLowerCase() !== 'core';
+          const focusLabel =
+            effectiveFocus === 'all'
+              ? 'الكل'
+              : unitMetaMap[effectiveFocus.toLowerCase()]?.label || effectiveFocus;
 
-                return (
-                  <>
-                    <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+          // Position cleanly below any mobile top bar/pills so cards never overlap on phones
+          const mobileTopClass =
+            selectedSummary && camMode === 'tour360'
+              ? 'top-[9.25rem]'
+              : selectedSummary || camMode === 'tour360'
+                ? 'top-[6.75rem]'
+                : 'top-14';
+
+          if (minimapBodyCollapsed) {
+            return (
+              <div
+                className={`pointer-events-auto fixed left-3 right-3 z-20 flex items-center justify-between gap-2 rounded-2xl border border-white/90 bg-white/88 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-lg shadow-sky-900/10 backdrop-blur-xl sm:right-auto sm:left-6 sm:top-24 sm:w-72 ${mobileTopClass}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMinimapBodyCollapsed(false);
+                    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+                      setSummaryCollapsed(true);
+                      setTourPanelCollapsed(true);
+                    }
+                  }}
+                  className="flex flex-1 items-center justify-between gap-2 text-right"
+                >
+                  <span className="flex items-center gap-1.5 font-extrabold text-slate-800">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" />
+                    <span>خريطة 2D</span>
+                    <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-700">
                       {focusLabel}
                     </span>
-                    {hasUnitFocus && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = !minimapAutoZoom;
-                          setMinimapAutoZoom(next);
-                          engineRef.current?.drawMinimapBase(effectiveFocus, next);
-                        }}
-                        className="rounded-lg bg-slate-900/5 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
-                        title="التبديل بين تقريب الخريطة على الشقة الحالية أو عرض الطابق كاملاً"
-                      >
-                        {minimapAutoZoom ? 'كل المبنى' : 'زوم الشقة'}
-                      </button>
-                    )}
-                  </>
-                );
-              })()}
-              <button
-                type="button"
-                onClick={() => setMinimapExpanded((v) => !v)}
-                className="rounded-lg bg-slate-900/5 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
-              >
-                {minimapExpanded ? 'تصغير' : 'تكبير'}
-              </button>
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 rounded-lg bg-sky-500/15 px-2 py-0.5 text-[10px] text-sky-700">
+                    <span>عرض</span>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMinimapForced(false)}
+                  title="إغلاق الخريطة"
+                  className="rounded-lg p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          }
+
+          return (
+            <div
+              className={`pointer-events-auto fixed left-3 right-3 z-20 rounded-2xl border border-white/90 bg-white/90 p-3 shadow-2xl shadow-sky-900/10 backdrop-blur-xl transition-all sm:right-auto sm:left-6 sm:top-24 ${mobileTopClass} ${
+                minimapExpanded ? 'sm:w-[440px]' : 'sm:w-72'
+              }`}
+            >
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" />
+                  <span className="text-xs font-extrabold text-slate-800">المخطط المصغر 2D</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                    {focusLabel}
+                  </span>
+                  {hasUnitFocus && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !minimapAutoZoom;
+                        setMinimapAutoZoom(next);
+                        engineRef.current?.drawMinimapBase(effectiveFocus, next);
+                      }}
+                      className="rounded-lg bg-slate-900/5 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
+                      title="التبديل بين تقريب الخريطة على الشقة الحالية أو عرض الطابق كاملاً"
+                    >
+                      {minimapAutoZoom ? 'كل المبنى' : 'زوم الشقة'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMinimapExpanded((v) => !v)}
+                    className="hidden rounded-lg bg-slate-900/5 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-sky-600 hover:text-white sm:inline-block"
+                  >
+                    {minimapExpanded ? 'تصغير' : 'تكبير'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMinimapBodyCollapsed(true)}
+                    title="تصغير الخريطة"
+                    className="flex items-center gap-0.5 rounded-lg bg-slate-900/5 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-900/10"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    <span>إخفاء</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative overflow-hidden rounded-xl border border-slate-300 bg-white">
+                <canvas
+                  ref={minimapCanvasRef}
+                  width={280}
+                  height={240}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    handleMinimapInteract(e.clientX, e.clientY);
+                  }}
+                  className="block h-auto max-h-[34vh] w-full cursor-crosshair sm:max-h-none"
+                />
+              </div>
+
+              <p className="mt-2 text-center text-[10px] font-medium text-slate-600">
+                اضغط على أي غرفة أو زاوية في المخطط للانتقال إليها فوراً
+              </p>
             </div>
-          </div>
-
-          <div className="relative overflow-hidden rounded-xl border border-slate-300 bg-white">
-            <canvas
-              ref={minimapCanvasRef}
-              width={280}
-              height={240}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                handleMinimapInteract(e.clientX, e.clientY);
-              }}
-              className="block h-auto w-full cursor-crosshair"
-            />
-          </div>
-
-          <p className="mt-2 text-center text-[10px] font-medium text-slate-600">
-            اضغط على أي غرفة أو زاوية في المخطط للانتقال إليها فوراً
-          </p>
-        </div>
+          );
+        })()
       )}
 
-      {/* Bottom Floating Customer Dock */}
+      {/* Bottom Floating Customer Dock + Mobile Bottom-Center 360 D-Pad */}
       {!loading && !errorMsg && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2.5 p-3 sm:p-5">
-          {/* Apartment Isolation Buttons */}
-          {apartmentButtons.length > 0 && (
-            <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/90 bg-white/85 p-1.5 shadow-2xl shadow-sky-900/15 backdrop-blur-xl">
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2 p-2.5 sm:gap-2.5 sm:p-5">
+          {/* Mobile-only Bottom-Center Touch Arrows (hidden on Desktop sm:) */}
+          {camMode === 'tour360' && (
+            <div className="pointer-events-auto flex flex-col items-center gap-1.5 sm:hidden">
+              {mobileDpadVisible ? (
+                <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/85 bg-white/85 p-2 shadow-xl shadow-sky-900/15 backdrop-blur-xl">
+                  <div className="flex w-full items-center justify-between gap-2 px-1">
+                    <span className="text-[10px] font-extrabold text-slate-600">أسهم الحركة</span>
+                    <button
+                      type="button"
+                      onClick={() => setMobileDpadVisible(false)}
+                      className="rounded-md bg-slate-900/5 px-1.5 py-0.5 text-[10px] font-bold text-slate-600"
+                    >
+                      إخفاء
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5" dir="ltr">
+                    <div />
+                    <button
+                      type="button"
+                      aria-label="تحرك للأمام"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        if (engineRef.current) engineRef.current.activePadDir = 'forward';
+                      }}
+                      onPointerUp={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      onPointerLeave={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      onPointerCancel={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      className="flex h-11 w-11 touch-none select-none items-center justify-center rounded-xl bg-[#1d1030]/90 text-[#e6c684] shadow active:scale-95 active:bg-sky-600 active:text-white"
+                    >
+                      <ArrowUp className="h-5 w-5" />
+                    </button>
+                    <div />
+                    <button
+                      type="button"
+                      aria-label="تحرك لليسار"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        if (engineRef.current) engineRef.current.activePadDir = 'left';
+                      }}
+                      onPointerUp={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      onPointerLeave={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      onPointerCancel={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      className="flex h-11 w-11 touch-none select-none items-center justify-center rounded-xl bg-[#1d1030]/90 text-[#e6c684] shadow active:scale-95 active:bg-sky-600 active:text-white"
+                    >
+                      <ArrowLeft className="h-5 w-5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="تحرك للخلف"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        if (engineRef.current) engineRef.current.activePadDir = 'backward';
+                      }}
+                      onPointerUp={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      onPointerLeave={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      onPointerCancel={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      className="flex h-11 w-11 touch-none select-none items-center justify-center rounded-xl bg-[#1d1030]/90 text-[#e6c684] shadow active:scale-95 active:bg-sky-600 active:text-white"
+                    >
+                      <ArrowDown className="h-5 w-5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="تحرك لليمين"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        if (engineRef.current) engineRef.current.activePadDir = 'right';
+                      }}
+                      onPointerUp={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      onPointerLeave={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      onPointerCancel={() => {
+                        if (engineRef.current) engineRef.current.activePadDir = null;
+                      }}
+                      className="flex h-11 w-11 touch-none select-none items-center justify-center rounded-xl bg-[#1d1030]/90 text-[#e6c684] shadow active:scale-95 active:bg-sky-600 active:text-white"
+                    >
+                      <ArrowRight className="h-5 w-5" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setMobileDpadVisible(true)}
+                  className="rounded-xl border border-white/85 bg-white/88 px-3 py-1 text-[11px] font-bold text-slate-700 shadow backdrop-blur-xl"
+                >
+                  إظهار أسهم الحركة
+                </button>
+              )}
+            </div>
+          )}
+
+          {bottomDockCollapsed ? (
+            <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/90 bg-white/90 px-3 py-1.5 shadow-2xl backdrop-blur-xl">
               <button
                 type="button"
-                onClick={() => handleSelectApartment('all')}
-                className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  activeApt === 'all'
-                    ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                    : 'text-slate-700 hover:bg-sky-500/10'
-                }`}
+                onClick={() => setBottomDockCollapsed(false)}
+                className="flex items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm"
               >
-                الكل
+                <Eye className="h-3.5 w-3.5" />
+                <span>إظهار القوائم</span>
               </button>
-              {apartmentButtons.map((apt) => {
-                const isAct = activeApt.toLowerCase() === apt.id.toLowerCase();
-                return (
+              <div className="flex items-center gap-1 rounded-xl bg-slate-900/5 p-0.5" dir="ltr">
+                {(['0.6x', '0.8x', '1x'] as const).map((lens) => (
                   <button
-                    key={apt.id}
+                    key={lens}
                     type="button"
-                    onClick={() => handleSelectApartment(apt.id)}
+                    onClick={() => setCameraLens(lens)}
+                    className={`rounded-lg px-2 py-1 font-mono text-[11px] font-bold transition ${
+                      cameraLens === lens
+                        ? 'bg-[#1d1030] text-[#e6c684] shadow-sm'
+                        : 'text-slate-700 hover:bg-sky-500/15'
+                    }`}
+                  >
+                    {lens}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Collapse Bottom Bar Pill */}
+              <div className="pointer-events-auto flex w-full max-w-full justify-center">
+                <button
+                  type="button"
+                  onClick={() => setBottomDockCollapsed(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/85 px-3 py-1 text-[11px] font-bold text-slate-700 shadow-md backdrop-blur-xl transition hover:bg-white"
+                  title="إخفاء القوائم السفلية لتوسيع مجال الرؤية"
+                >
+                  <EyeOff className="h-3 w-3 text-slate-500" />
+                  <span>إخفاء القوائم السفلية</span>
+                </button>
+              </div>
+
+              {/* Apartment Isolation Buttons */}
+              {apartmentButtons.length > 0 && (
+                <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/90 bg-white/85 p-1.5 shadow-2xl shadow-sky-900/15 backdrop-blur-xl">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectApartment('all')}
                     className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                      isAct
+                      activeApt === 'all'
                         ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
                         : 'text-slate-700 hover:bg-sky-500/10'
                     }`}
                   >
-                    {apt.label}{' '}
-                    <span className="mr-1 font-mono text-[10px] opacity-75">{apt.id}</span>
+                    الكل
                   </button>
-                );
-              })}
-            </div>
+                  {apartmentButtons.map((apt) => {
+                    const isAct = activeApt.toLowerCase() === apt.id.toLowerCase();
+                    return (
+                      <button
+                        key={apt.id}
+                        type="button"
+                        onClick={() => handleSelectApartment(apt.id)}
+                        className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                          isAct
+                            ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                            : 'text-slate-700 hover:bg-sky-500/10'
+                        }`}
+                      >
+                        {apt.label}{' '}
+                        <span className="mr-1 font-mono text-[10px] opacity-75">{apt.id}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Camera & Tools Control Bar */}
+              <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/90 bg-white/85 p-1.5 shadow-2xl shadow-sky-900/15 backdrop-blur-xl">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.setMode('perspective')}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition sm:px-3.5 sm:py-2 ${
+                    camMode === 'perspective' && !awaitingTourPlacement
+                      ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                      : 'text-slate-700 hover:bg-sky-500/10'
+                  }`}
+                >
+                  <Box className="h-4 w-4" />
+                  <span>منظور 3D</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.setMode('top90')}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition sm:px-3.5 sm:py-2 ${
+                    camMode === 'top90'
+                      ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                      : 'text-slate-700 hover:bg-sky-500/10'
+                  }`}
+                >
+                  <Layers className="h-4 w-4" />
+                  <span>علوي 90°</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.setMode('tour360')}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition sm:px-3.5 sm:py-2 ${
+                    camMode === 'tour360' || awaitingTourPlacement
+                      ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                      : 'text-slate-700 hover:bg-sky-500/10'
+                  }`}
+                >
+                  <MapPin className="h-4 w-4" />
+                  <span>جولة 360°</span>
+                </button>
+
+                <div className="mx-0.5 hidden h-5 w-px bg-slate-300/80 sm:block" />
+
+                {/* Camera Lens Preset Switcher (0.6x Wide / 0.8x / 1x) */}
+                <div
+                  className="flex items-center gap-1 rounded-xl bg-slate-900/5 px-1.5 py-1"
+                  title="فتحة عدسة الكاميرا — اختر 0.6x لإظهار المكان باتساع أكبر"
+                >
+                  <span className="px-1 text-[10px] font-extrabold text-slate-600">العدسة</span>
+                  <div className="flex items-center gap-0.5" dir="ltr">
+                    {(['0.6x', '0.8x', '1x'] as const).map((lens) => (
+                      <button
+                        key={lens}
+                        type="button"
+                        onClick={() => setCameraLens(lens)}
+                        className={`rounded-lg px-2 py-1 font-mono text-[11px] font-bold transition ${
+                          cameraLens === lens
+                            ? 'bg-[#1d1030] text-[#e6c684] shadow-sm'
+                            : 'text-slate-700 hover:bg-sky-500/15'
+                        }`}
+                      >
+                        {lens}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mx-0.5 hidden h-5 w-px bg-slate-300/80 sm:block" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (camMode === 'tour360') {
+                      setAutoRotateEnabled(true);
+                      engineRef.current?.setMode('perspective');
+                    } else {
+                      setAutoRotateEnabled((v) => !v);
+                    }
+                  }}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition sm:py-2 ${
+                    autoRotateEnabled
+                      ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                      : 'text-slate-700 hover:bg-sky-500/10'
+                  }`}
+                >
+                  <RotateCw className="h-4 w-4" />
+                  <span>دوران تلقائي</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setClickSelectEnabled((v) => !v)}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition sm:py-2 ${
+                    clickSelectEnabled
+                      ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                      : 'text-slate-700 hover:bg-sky-500/10'
+                  }`}
+                >
+                  <MousePointerClick className="h-4 w-4" />
+                  <span>تحديد بالنقر</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (camMode === 'tour360') {
+                      engineRef.current?.setMode('perspective');
+                      setShowRoofIn3D(true);
+                    } else {
+                      setShowRoofIn3D((v) => !v);
+                    }
+                  }}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition sm:py-2 ${
+                    showRoofIn3D && camMode !== 'tour360'
+                      ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                      : 'text-slate-700 hover:bg-sky-500/10'
+                  }`}
+                >
+                  <Home className="h-4 w-4" />
+                  <span>{showRoofIn3D ? 'إخفاء الأسقف' : 'إظهار الأسقف'}</span>
+                </button>
+
+                {activeApt !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setIsolateHideOthers((v) => !v)}
+                    title="تبديل بين إظهار باقي الشقق بشفافية 20% أو إخفائها تماماً"
+                    className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition sm:py-2 ${
+                      isolateHideOthers
+                        ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                        : 'text-slate-700 hover:bg-sky-500/10'
+                    }`}
+                  >
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
+                      />
+                    </svg>
+                    <span>{isolateHideOthers ? 'شفاف 20%' : 'إخفاء باقي الشقق'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextVisible = !minimapVisible;
+                    setMinimapForced(nextVisible);
+                    if (nextVisible) {
+                      setMinimapBodyCollapsed(false);
+                      if (typeof window !== 'undefined' && window.innerWidth < 640) {
+                        setSummaryCollapsed(true);
+                        setTourPanelCollapsed(true);
+                      }
+                    }
+                  }}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition sm:py-2 ${
+                    minimapVisible
+                      ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
+                      : 'text-slate-700 hover:bg-sky-500/10'
+                  }`}
+                >
+                  <MapIcon className="h-4 w-4" />
+                  <span className="hidden sm:inline">خريطة 2D</span>
+                </button>
+
+                <div className="mx-0.5 hidden h-5 w-px bg-slate-300/80 sm:block" />
+
+                <button
+                  type="button"
+                  onClick={() => setBrochureMode((m) => (m === 'closed' ? 'compact' : 'closed'))}
+                  className={`flex items-center gap-1.5 rounded-xl border border-[#c8a45e]/45 px-3 py-1.5 text-xs font-bold text-[#f3eee6] shadow-md transition sm:py-2 ${
+                    brochureMode !== 'closed'
+                      ? 'bg-[#2a1945] ring-2 ring-[#c8a45e]/60'
+                      : 'bg-[#1d1030] hover:bg-[#2a1945]'
+                  }`}
+                >
+                  <BookOpen className="h-4 w-4 text-[#c8a45e]" />
+                  <span>البروشور</span>
+                </button>
+              </div>
+            </>
           )}
-
-          {/* Camera & Tools Control Bar */}
-          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/90 bg-white/85 p-1.5 shadow-2xl shadow-sky-900/15 backdrop-blur-xl">
-            <button
-              type="button"
-              onClick={() => engineRef.current?.setMode('perspective')}
-              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                camMode === 'perspective' && !awaitingTourPlacement
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                  : 'text-slate-700 hover:bg-sky-500/10'
-              }`}
-            >
-              <Box className="h-4 w-4" />
-              <span>منظور 3D</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => engineRef.current?.setMode('top90')}
-              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                camMode === 'top90'
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                  : 'text-slate-700 hover:bg-sky-500/10'
-              }`}
-            >
-              <Layers className="h-4 w-4" />
-              <span>علوي 90°</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => engineRef.current?.setMode('tour360')}
-              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                camMode === 'tour360' || awaitingTourPlacement
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                  : 'text-slate-700 hover:bg-sky-500/10'
-              }`}
-            >
-              <MapPin className="h-4 w-4" />
-              <span>جولة داخلية 360°</span>
-            </button>
-
-            <div className="mx-0.5 h-5 w-px bg-slate-300/80" />
-
-            <button
-              type="button"
-              onClick={() => {
-                if (camMode === 'tour360') {
-                  setAutoRotateEnabled(true);
-                  engineRef.current?.setMode('perspective');
-                } else {
-                  setAutoRotateEnabled((v) => !v);
-                }
-              }}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                autoRotateEnabled
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                  : 'text-slate-700 hover:bg-sky-500/10'
-              }`}
-            >
-              <RotateCw className="h-4 w-4" />
-              <span>دوران تلقائي</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setClickSelectEnabled((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                clickSelectEnabled
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                  : 'text-slate-700 hover:bg-sky-500/10'
-              }`}
-            >
-              <MousePointerClick className="h-4 w-4" />
-              <span>تحديد بالنقر</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (camMode === 'tour360') {
-                  engineRef.current?.setMode('perspective');
-                  setShowRoofIn3D(true);
-                } else {
-                  setShowRoofIn3D((v) => !v);
-                }
-              }}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                showRoofIn3D && camMode !== 'tour360'
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                  : 'text-slate-700 hover:bg-sky-500/10'
-              }`}
-            >
-              <Home className="h-4 w-4" />
-              <span>{showRoofIn3D ? 'إخفاء الأسقف' : 'إظهار الأسقف'}</span>
-            </button>
-
-            {activeApt !== 'all' && (
-              <button
-                type="button"
-                onClick={() => setIsolateHideOthers((v) => !v)}
-                title="تبديل بين إظهار باقي الشقق بشفافية 20% أو إخفائها تماماً"
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                  isolateHideOthers
-                    ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                    : 'text-slate-700 hover:bg-sky-500/10'
-                }`}
-              >
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
-                  />
-                </svg>
-                <span>{isolateHideOthers ? 'شفاف 20%' : 'إخفاء باقي الشقق'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setMinimapForced(!minimapVisible)}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                minimapVisible
-                  ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-                  : 'text-slate-700 hover:bg-sky-500/10'
-              }`}
-            >
-              <MapIcon className="h-4 w-4" />
-              <span className="hidden sm:inline">خريطة 2D</span>
-            </button>
-
-            <div className="mx-0.5 h-5 w-px bg-slate-300/80" />
-
-            <button
-              type="button"
-              onClick={() => setBrochureMode((m) => (m === 'closed' ? 'compact' : 'closed'))}
-              className={`flex items-center gap-1.5 rounded-xl border border-[#c8a45e]/45 px-3 py-2 text-xs font-bold text-[#f3eee6] shadow-md transition ${
-                brochureMode !== 'closed'
-                  ? 'bg-[#2a1945] ring-2 ring-[#c8a45e]/60'
-                  : 'bg-[#1d1030] hover:bg-[#2a1945]'
-              }`}
-            >
-              <BookOpen className="h-4 w-4 text-[#c8a45e]" />
-              <span>البروشور</span>
-            </button>
-          </div>
         </div>
       )}
 
