@@ -380,10 +380,12 @@ export function ThreeViewer({
   const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [sunAngle, setSunAngle] = useState(60);
   const [tourCurrentUnit, setTourCurrentUnit] = useState('جاري التحديد...');
+  const [tourDetectedApt, setTourDetectedApt] = useState('');
   const [hasCoreMeshes, setHasCoreMeshes] = useState(false);
 
   const [minimapForced, setMinimapForced] = useState<boolean | null>(null);
   const [minimapExpanded, setMinimapExpanded] = useState(false);
+  const [minimapAutoZoom, setMinimapAutoZoom] = useState(true);
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
 
   const [brochureMode, setBrochureMode] = useState<BrochureMode>('closed');
@@ -416,6 +418,8 @@ export function ThreeViewer({
     roomFloorMeshes: THREE.Mesh[];
     roomsByApt: Record<string, RoomItem[]>;
     globalBounds: THREE.Box3;
+    minimapView: { minX: number; maxX: number; minZ: number; maxZ: number };
+    tourDetectedApt: string;
     wallSegments: WallSegment2D[];
     materialSnapshots: WeakMap<THREE.Material, MaterialSnapshot>;
     offscreenMapCanvas: HTMLCanvasElement;
@@ -442,7 +446,7 @@ export function ThreeViewer({
       nextPicking?: boolean,
       hideOthersOverride?: boolean
     ) => void;
-    drawMinimapBase: () => void;
+    drawMinimapBase: (focusAptOverride?: string, autoZoomOverride?: boolean) => void;
     framePerspective: (aptKey: string) => void;
     frameTop90: (aptKey: string) => void;
   } | null>(null);
@@ -459,7 +463,9 @@ export function ThreeViewer({
     showRoomLabels: true,
     wallCollisionEnabled: true,
     tourFreeLook: false,
+    tourDetectedApt: '',
     minimapVisible: false,
+    minimapAutoZoom: true,
     brochureMode: 'closed' as BrochureMode,
   });
 
@@ -482,7 +488,9 @@ export function ThreeViewer({
       showRoomLabels,
       wallCollisionEnabled,
       tourFreeLook,
+      tourDetectedApt,
       minimapVisible,
+      minimapAutoZoom,
       brochureMode,
     };
   }, [
@@ -496,7 +504,9 @@ export function ThreeViewer({
     showRoomLabels,
     wallCollisionEnabled,
     tourFreeLook,
+    tourDetectedApt,
     minimapVisible,
+    minimapAutoZoom,
     brochureMode,
   ]);
 
@@ -775,6 +785,8 @@ export function ThreeViewer({
       roomFloorMeshes: [] as THREE.Mesh[],
       roomsByApt: {} as Record<string, RoomItem[]>,
       globalBounds: new THREE.Box3(),
+      minimapView: { minX: 0, maxX: 1, minZ: 0, maxZ: 1 },
+      tourDetectedApt: '',
       wallSegments: [] as WallSegment2D[],
       materialSnapshots: new WeakMap<THREE.Material, MaterialSnapshot>(),
       offscreenMapCanvas,
@@ -801,7 +813,7 @@ export function ThreeViewer({
         nextPicking?: boolean,
         hideOthersOverride?: boolean
       ) => void,
-      drawMinimapBase: () => {},
+      drawMinimapBase: (() => {}) as (focusAptOverride?: string, autoZoomOverride?: boolean) => void,
       framePerspective: (() => {}) as (aptKey: string) => void,
       frameTop90: (() => {}) as (aptKey: string) => void,
     };
@@ -886,6 +898,17 @@ export function ThreeViewer({
         new THREE.Vector3(camera.position.x, 1.4, camera.position.z),
         new THREE.Vector3(0, -1, 0)
       );
+      const setDetectedUnitApt = (nextAptId: string) => {
+        if (eng.tourDetectedApt !== nextAptId) {
+          eng.tourDetectedApt = nextAptId;
+          stateRef.current.tourDetectedApt = nextAptId;
+          setTourDetectedApt(nextAptId);
+          if (stateRef.current.activeApt === 'all') {
+            eng.drawMinimapBase(nextAptId || 'all');
+          }
+        }
+      };
+
       const hits = locationRaycaster.intersectObjects(eng.roomFloorMeshes, false);
       if (hits.length > 0 && hits[0].object.userData.roomInfo) {
         const { aptId, arabicName } = hits[0].object.userData.roomInfo as {
@@ -894,6 +917,7 @@ export function ThreeViewer({
         };
         const aptName = unitMetaRef.current[aptId]?.label || aptId;
         setTourCurrentUnit(`${aptName} • ${arabicName}`);
+        setDetectedUnitApt(aptId);
         return;
       }
 
@@ -903,6 +927,7 @@ export function ThreeViewer({
       );
       if (coreHits.length > 0) {
         setTourCurrentUnit('النواة والدرج');
+        setDetectedUnitApt('');
         return;
       }
       const curApt = stateRef.current.activeApt;
@@ -911,6 +936,7 @@ export function ThreeViewer({
           ? unitMetaRef.current[curApt.toLowerCase()].label
           : 'الممر الرئيسي / خارج الوحدات'
       );
+      setDetectedUnitApt('');
     }
 
     eng.syncRoof = (
@@ -986,6 +1012,9 @@ export function ThreeViewer({
       }
 
       eng.setFreeLook(false);
+      eng.tourDetectedApt = '';
+      stateRef.current.tourDetectedApt = '';
+      setTourDetectedApt('');
       setAwaitingTourPlacement(false);
       eng.placementRing.visible = false;
       eng.tourEntryTween = null;
@@ -993,6 +1022,7 @@ export function ThreeViewer({
       stateRef.current.camMode = mode;
       stateRef.current.awaitingTourPlacement = false;
       eng.syncRoof(stateRef.current.showRoofIn3D, mode, false);
+      eng.drawMinimapBase();
 
       if (mode === 'perspective') {
         eng.framePerspective(stateRef.current.activeApt);
@@ -1139,28 +1169,176 @@ export function ThreeViewer({
     function worldToMinimap(x: number, z: number) {
       const c = eng.offscreenMapCanvas;
       if (eng.globalBounds.isEmpty()) return { px: c.width / 2, py: c.height / 2 };
-      const sizeX = eng.globalBounds.max.x - eng.globalBounds.min.x || 1;
-      const sizeZ = eng.globalBounds.max.z - eng.globalBounds.min.z || 1;
-      const u = 0.04 + ((x - eng.globalBounds.min.x) / sizeX) * 0.92;
-      const v = 0.04 + ((z - eng.globalBounds.min.z) / sizeZ) * 0.92;
+      const mv = eng.minimapView;
+      const sizeX = mv.maxX - mv.minX || 1;
+      const sizeZ = mv.maxZ - mv.minZ || 1;
+      const u = 0.04 + ((x - mv.minX) / sizeX) * 0.92;
+      const v = 0.04 + ((z - mv.minZ) / sizeZ) * 0.92;
       return { px: u * c.width, py: v * c.height };
     }
 
-    eng.drawMinimapBase = () => {
+    function getApartmentBoxById(aptId: string): THREE.Box3 {
+      const box = new THREE.Box3();
+      const target = aptId.toLowerCase();
+      for (const m of eng.allMeshes) {
+        if (m.userData.isRoof) continue;
+        const owner = ((m.userData.ownerUnit as string | undefined) ?? '').toLowerCase();
+        if (owner === target) {
+          box.expandByObject(m);
+        }
+      }
+      if (box.isEmpty() && eng.roomsByApt[target]) {
+        for (const r of eng.roomsByApt[target]) {
+          box.expandByPoint(
+            new THREE.Vector3(r.center.x - r.widthM / 2, 0, r.center.z - r.lengthM / 2)
+          );
+          box.expandByPoint(
+            new THREE.Vector3(r.center.x + r.widthM / 2, 2.5, r.center.z + r.lengthM / 2)
+          );
+        }
+      }
+      return box;
+    }
+
+    eng.drawMinimapBase = (focusAptOverride?: string, autoZoomOverride?: boolean) => {
       if (eng.globalBounds.isEmpty()) return;
       const c = eng.offscreenMapCanvas;
       const ctx = c.getContext('2d');
       if (!ctx) return;
 
+      const globalSizeX = eng.globalBounds.max.x - eng.globalBounds.min.x || 1;
+      const globalSizeZ = eng.globalBounds.max.z - eng.globalBounds.min.z || 1;
+
+      const candidateApt = (
+        focusAptOverride ??
+        (stateRef.current.activeApt !== 'all'
+          ? stateRef.current.activeApt
+          : stateRef.current.camMode === 'tour360'
+            ? eng.tourDetectedApt || stateRef.current.tourDetectedApt
+            : '')
+      ).toLowerCase();
+
+      const hasFocusUnit = Boolean(
+        candidateApt && candidateApt !== 'all' && candidateApt !== 'core'
+      );
+      const shouldZoom =
+        (typeof autoZoomOverride === 'boolean'
+          ? autoZoomOverride
+          : stateRef.current.minimapAutoZoom) && hasFocusUnit;
+
+      let viewMinX = eng.globalBounds.min.x;
+      let viewMaxX = eng.globalBounds.max.x;
+      let viewMinZ = eng.globalBounds.min.z;
+      let viewMaxZ = eng.globalBounds.max.z;
+
+      if (shouldZoom) {
+        const aptBox = getApartmentBoxById(candidateApt);
+        if (!aptBox.isEmpty()) {
+          const pad = 1.65;
+          const aptSpanX = aptBox.max.x - aptBox.min.x + pad * 2;
+          const aptSpanZ = aptBox.max.z - aptBox.min.z + pad * 2;
+          const scale = Math.min(
+            1,
+            Math.max(0.28, aptSpanX / globalSizeX, aptSpanZ / globalSizeZ)
+          );
+          const viewSizeX = globalSizeX * scale;
+          const viewSizeZ = globalSizeZ * scale;
+          const aptCenter = aptBox.getCenter(new THREE.Vector3());
+          const halfVX = viewSizeX / 2;
+          const halfVZ = viewSizeZ / 2;
+          const cx = THREE.MathUtils.clamp(
+            aptCenter.x,
+            eng.globalBounds.min.x + halfVX,
+            eng.globalBounds.max.x - halfVX
+          );
+          const cz = THREE.MathUtils.clamp(
+            aptCenter.z,
+            eng.globalBounds.min.z + halfVZ,
+            eng.globalBounds.max.z - halfVZ
+          );
+          viewMinX = cx - halfVX;
+          viewMaxX = cx + halfVX;
+          viewMinZ = cz - halfVZ;
+          viewMaxZ = cz + halfVZ;
+        }
+      }
+
+      eng.minimapView = { minX: viewMinX, maxX: viewMaxX, minZ: viewMinZ, maxZ: viewMaxZ };
+
       ctx.clearRect(0, 0, c.width, c.height);
       if (eng.minimapSnapshotImg) {
-        ctx.drawImage(eng.minimapSnapshotImg, 0, 0, c.width, c.height);
+        const snap = eng.minimapSnapshotImg;
+        const snapMinX = eng.globalBounds.min.x - (0.04 / 0.92) * globalSizeX;
+        const snapSpanX = globalSizeX / 0.92;
+        const snapMinZ = eng.globalBounds.min.z - (0.04 / 0.92) * globalSizeZ;
+        const snapSpanZ = globalSizeZ / 0.92;
+
+        const viewSizeX = viewMaxX - viewMinX || 1;
+        const viewSizeZ = viewMaxZ - viewMinZ || 1;
+        const viewFullMinX = viewMinX - (0.04 / 0.92) * viewSizeX;
+        const viewFullSpanX = viewSizeX / 0.92;
+        const viewFullMinZ = viewMinZ - (0.04 / 0.92) * viewSizeZ;
+        const viewFullSpanZ = viewSizeZ / 0.92;
+
+        const sx = ((viewFullMinX - snapMinX) / snapSpanX) * snap.width;
+        const sy = ((viewFullMinZ - snapMinZ) / snapSpanZ) * snap.height;
+        const sw = (viewFullSpanX / snapSpanX) * snap.width;
+        const sh = (viewFullSpanZ / snapSpanZ) * snap.height;
+
+        ctx.drawImage(snap, sx, sy, sw, sh, 0, 0, c.width, c.height);
       } else {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, c.width, c.height);
       }
 
-      if (stateRef.current.activeApt !== 'all') {
+      if (hasFocusUnit) {
+        // Gently dim neighboring apartments while keeping the full layout visible as context
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+        ctx.fillRect(0, 0, c.width, c.height);
+
+        // Soft tint over focused unit rooms
+        const rooms = eng.roomsByApt[candidateApt] ?? [];
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.14)';
+        for (const r of rooms) {
+          const tl = worldToMinimap(r.center.x - r.widthM / 2, r.center.z - r.lengthM / 2);
+          const br = worldToMinimap(r.center.x + r.widthM / 2, r.center.z + r.lengthM / 2);
+          ctx.fillRect(tl.px, tl.py, br.px - tl.px, br.py - tl.py);
+        }
+
+        // Crisp walls for focused unit
+        ctx.lineWidth = shouldZoom ? 2.1 : 1.7;
+        ctx.strokeStyle = 'rgba(2, 132, 199, 0.92)';
+        ctx.beginPath();
+        for (const s of eng.wallSegments) {
+          const owner = ((s.mesh.userData.ownerUnit as string | undefined) ?? '').toLowerCase();
+          if (owner !== candidateApt) continue;
+          const p1 = worldToMinimap(s.x1, s.z1);
+          const p2 = worldToMinimap(s.x2, s.z2);
+          ctx.moveTo(p1.px, p1.py);
+          ctx.lineTo(p2.px, p2.py);
+        }
+        ctx.stroke();
+
+        // Compact room titles when zoomed in so navigation is effortless
+        if (shouldZoom && rooms.length > 0) {
+          ctx.font = 'bold 9px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          for (const r of rooms) {
+            const centerPt = worldToMinimap(r.center.x, r.center.z);
+            if (
+              centerPt.px < 12 ||
+              centerPt.px > c.width - 12 ||
+              centerPt.py < 10 ||
+              centerPt.py > c.height - 10
+            ) {
+              continue;
+            }
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+            ctx.fillText(r.arabicName, centerPt.px, centerPt.py);
+          }
+        }
+      } else if (stateRef.current.activeApt !== 'all') {
         ctx.lineWidth = 1.6;
         ctx.strokeStyle = 'rgba(2, 132, 199, 0.85)';
         ctx.beginPath();
@@ -1229,6 +1407,10 @@ export function ThreeViewer({
       const sizeZ = eng.globalBounds.max.z - eng.globalBounds.min.z || 1;
       const center = eng.globalBounds.getCenter(new THREE.Vector3());
 
+      // Capture high-resolution 840x720 snapshot so zoomed apartment minimaps stay sharp
+      const SNAP_W = 840;
+      const SNAP_H = 720;
+
       // Match 0.92 inner framing around exact globalBounds
       const halfW = sizeX / 2 / 0.92;
       const halfH = sizeZ / 2 / 0.92;
@@ -1252,15 +1434,15 @@ export function ThreeViewer({
       grid.visible = false;
       groundFloor.visible = false;
 
-      renderer.setSize(280, 240, false);
+      renderer.setSize(SNAP_W, SNAP_H, false);
       renderer.render(scene, orthoCam);
 
       const snap = document.createElement('canvas');
-      snap.width = 280;
-      snap.height = 240;
+      snap.width = SNAP_W;
+      snap.height = SNAP_H;
       const sctx = snap.getContext('2d');
       if (sctx) {
-        sctx.drawImage(renderer.domElement, 0, 0, 280, 240);
+        sctx.drawImage(renderer.domElement, 0, 0, SNAP_W, SNAP_H);
         eng.minimapSnapshotImg = snap;
       }
 
@@ -1597,9 +1779,11 @@ export function ThreeViewer({
           if (match) {
             const owner = match.object.userData.ownerUnit as string;
             setActiveApt(owner);
+            stateRef.current.activeApt = owner;
             eng.applyIsolation(owner, stateRef.current.isolateHideOthers);
             eng.rebuildRooms(owner, stateRef.current.showRoomLabels);
             eng.framePerspective(owner);
+            eng.drawMinimapBase(owner);
           }
         }
       }
@@ -1629,9 +1813,12 @@ export function ThreeViewer({
         const isTyping =
           targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT';
 
-        if (!isTyping && !e.repeat && (e.code === 'KeyP' || e.key.toLowerCase() === 'p')) {
+        if (!isTyping && !e.repeat && e.code === 'Space') {
           if (!stateRef.current.awaitingTourPlacement) {
             e.preventDefault();
+            if (document.activeElement instanceof HTMLElement && document.activeElement.tagName === 'BUTTON') {
+              document.activeElement.blur();
+            }
             eng.setFreeLook(!stateRef.current.tourFreeLook);
             return;
           }
@@ -2112,6 +2299,7 @@ export function ThreeViewer({
     setActiveApt(aptKey);
     const eng = engineRef.current;
     if (!eng) return;
+    stateRef.current.activeApt = aptKey;
     eng.applyIsolation(aptKey, isolateHideOthers);
     eng.rebuildRooms(aptKey, showRoomLabels);
     if (camMode === 'perspective') {
@@ -2119,7 +2307,7 @@ export function ThreeViewer({
     } else if (camMode === 'top90') {
       eng.frameTop90(aptKey);
     }
-    eng.drawMinimapBase();
+    eng.drawMinimapBase(aptKey);
   };
 
   const handleMinimapInteract = (clientX: number, clientY: number) => {
@@ -2130,14 +2318,13 @@ export function ThreeViewer({
     const px = ((clientX - rect.left) / rect.width) * mCanvas.width;
     const py = ((clientY - rect.top) / rect.height) * mCanvas.height;
 
-    const c = eng.offscreenMapCanvas;
-    const sizeX = eng.globalBounds.max.x - eng.globalBounds.min.x || 1;
-    const sizeZ = eng.globalBounds.max.z - eng.globalBounds.min.z || 1;
+    const mv = eng.minimapView;
+    const sizeX = mv.maxX - mv.minX || 1;
+    const sizeZ = mv.maxZ - mv.minZ || 1;
     const u = px / mCanvas.width;
     const v = py / mCanvas.height;
-    const wx = eng.globalBounds.min.x + ((u - 0.04) / 0.92) * sizeX;
-    const wz = eng.globalBounds.min.z + ((v - 0.04) / 0.92) * sizeZ;
-    void c;
+    const wx = mv.minX + ((u - 0.04) / 0.92) * sizeX;
+    const wz = mv.minZ + ((v - 0.04) / 0.92) * sizeZ;
 
     if (awaitingTourPlacement) {
       eng.enterTourAtPoint(new THREE.Vector3(wx, EYE_HEIGHT, wz));
@@ -2400,11 +2587,11 @@ export function ThreeViewer({
               </div>
 
               <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
-                اسحب للالتفاف 360°، أو اضغط <kbd className="rounded border border-slate-300 bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-bold text-slate-800">P</kbd> للالتفاف الحر بالماوس كألعاب الشوتر، واستخدم الأسهم أو WASD للتنقل.
+                اسحب للالتفاف 360°، أو اضغط <kbd className="rounded border border-slate-300 bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-bold text-slate-800">Space</kbd> للالتفاف الحر بالماوس كألعاب الشوتر، واستخدم الأسهم أو WASD للتنقل.
               </p>
 
               <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
-                <span className="text-[11px] font-bold text-slate-700">الالتفاف الحر (حرف P)</span>
+                <span className="text-[11px] font-bold text-slate-700">الالتفاف الحر (زر Space)</span>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.setFreeLook(!tourFreeLook)}
@@ -2482,30 +2669,18 @@ export function ThreeViewer({
         </div>
       )}
 
-      {/* FPS / Shooter Look Mode Crosshair + Status Pill */}
+      {/* FPS / Shooter Look Mode Top Status Pill (no center overlay) */}
       {camMode === 'tour360' && tourFreeLook && !loading && !errorMsg && (
-        <>
-          <div className="pointer-events-none fixed left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2">
-            <div className="relative h-5 w-5 opacity-80">
-              <span className="absolute left-1/2 top-0 h-1.5 w-0.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.85)]" />
-              <span className="absolute bottom-0 left-1/2 h-1.5 w-0.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.85)]" />
-              <span className="absolute left-0 top-1/2 h-0.5 w-1.5 -translate-y-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.85)]" />
-              <span className="absolute right-0 top-1/2 h-0.5 w-1.5 -translate-y-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.85)]" />
-              <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e6c684] shadow-[0_0_4px_rgba(0,0,0,0.9)]" />
-            </div>
+        <div className="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-center px-4 sm:top-20">
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-[#c8a45e]/45 bg-[#1d1030]/90 px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-xl">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#e6c684]" />
+            <span>
+              {isPointerLocked
+                ? 'وضع الالتفاف الحر (Space) مفعّل — حرّك الماوس للنظر • اضغط Space أو Esc للرجوع'
+                : 'وضع الالتفاف الحر (Space) مفعّل — حرّك الماوس أو انقر على الشاشة لقفل المؤشر • اضغط Space للإلغاء'}
+            </span>
           </div>
-
-          <div className="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-center px-4 sm:top-20">
-            <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-[#c8a45e]/45 bg-[#1d1030]/90 px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-xl">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-[#e6c684]" />
-              <span>
-                {isPointerLocked
-                  ? 'وضع الالتفاف الحر (ألعاب الشوتر) مفعّل — حرّك الماوس للنظر • اضغط P أو Esc للرجوع'
-                  : 'وضع الالتفاف الحر مفعّل — حرّك الماوس أو انقر على الشاشة لقفل المؤشر • اضغط P للإلغاء'}
-              </span>
-            </div>
-          </div>
-        </>
+        </div>
       )}
 
       {/* Click-to-place 360° Tour Guide Banner */}
@@ -2540,11 +2715,44 @@ export function ThreeViewer({
               <span className="text-xs font-extrabold text-slate-800">المخطط المصغر 2D</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                {activeApt === 'all'
-                  ? 'الكل'
-                  : unitMetaMap[activeApt.toLowerCase()]?.label || activeApt}
-              </span>
+              {(() => {
+                const effectiveFocus =
+                  activeApt !== 'all'
+                    ? activeApt
+                    : camMode === 'tour360' && tourDetectedApt
+                      ? tourDetectedApt
+                      : 'all';
+                const hasUnitFocus =
+                  Boolean(effectiveFocus) &&
+                  effectiveFocus.toLowerCase() !== 'all' &&
+                  effectiveFocus.toLowerCase() !== 'core';
+                const focusLabel =
+                  effectiveFocus === 'all'
+                    ? 'الكل'
+                    : unitMetaMap[effectiveFocus.toLowerCase()]?.label || effectiveFocus;
+
+                return (
+                  <>
+                    <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                      {focusLabel}
+                    </span>
+                    {hasUnitFocus && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !minimapAutoZoom;
+                          setMinimapAutoZoom(next);
+                          engineRef.current?.drawMinimapBase(effectiveFocus, next);
+                        }}
+                        className="rounded-lg bg-slate-900/5 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-sky-600 hover:text-white"
+                        title="التبديل بين تقريب الخريطة على الشقة الحالية أو عرض الطابق كاملاً"
+                      >
+                        {minimapAutoZoom ? 'كل المبنى' : 'زوم الشقة'}
+                      </button>
+                    )}
+                  </>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => setMinimapExpanded((v) => !v)}
