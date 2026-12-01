@@ -376,6 +376,8 @@ export function ThreeViewer({
   const [showRoofIn3D, setShowRoofIn3D] = useState(false);
   const [showRoomLabels, setShowRoomLabels] = useState(true);
   const [wallCollisionEnabled, setWallCollisionEnabled] = useState(true);
+  const [tourFreeLook, setTourFreeLook] = useState(false);
+  const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [sunAngle, setSunAngle] = useState(60);
   const [tourCurrentUnit, setTourCurrentUnit] = useState('جاري التحديد...');
   const [hasCoreMeshes, setHasCoreMeshes] = useState(false);
@@ -432,6 +434,7 @@ export function ThreeViewer({
     applyIsolation: (aptKey: string, hideOthersOverride?: boolean) => void;
     rebuildRooms: (aptKey: string, labelsOn: boolean) => void;
     setMode: (mode: CamMode) => void;
+    setFreeLook: (next?: boolean) => void;
     enterTourAtPoint: (pt: THREE.Vector3, lookTarget?: THREE.Vector3 | null) => void;
     syncRoof: (
       nextShowRoof?: boolean,
@@ -455,6 +458,7 @@ export function ThreeViewer({
     showRoofIn3D: false,
     showRoomLabels: true,
     wallCollisionEnabled: true,
+    tourFreeLook: false,
     minimapVisible: false,
     brochureMode: 'closed' as BrochureMode,
   });
@@ -477,6 +481,7 @@ export function ThreeViewer({
       showRoofIn3D,
       showRoomLabels,
       wallCollisionEnabled,
+      tourFreeLook,
       minimapVisible,
       brochureMode,
     };
@@ -490,6 +495,7 @@ export function ThreeViewer({
     showRoofIn3D,
     showRoomLabels,
     wallCollisionEnabled,
+    tourFreeLook,
     minimapVisible,
     brochureMode,
   ]);
@@ -787,6 +793,7 @@ export function ThreeViewer({
       applyIsolation: (() => {}) as (aptKey: string, hideOthersOverride?: boolean) => void,
       rebuildRooms: (() => {}) as (aptKey: string, labelsOn: boolean) => void,
       setMode: (() => {}) as (mode: CamMode) => void,
+      setFreeLook: (() => {}) as (next?: boolean) => void,
       enterTourAtPoint: (() => {}) as (pt: THREE.Vector3, lookTarget?: THREE.Vector3 | null) => void,
       syncRoof: (() => {}) as (
         nextShowRoof?: boolean,
@@ -969,6 +976,7 @@ export function ThreeViewer({
 
     eng.setMode = (mode: CamMode) => {
       if (mode === 'tour360') {
+        eng.setFreeLook(false);
         setAwaitingTourPlacement(true);
         if (stateRef.current.camMode === 'tour360') {
           setCamMode('perspective');
@@ -977,6 +985,7 @@ export function ThreeViewer({
         return;
       }
 
+      eng.setFreeLook(false);
       setAwaitingTourPlacement(false);
       eng.placementRing.visible = false;
       eng.tourEntryTween = null;
@@ -1427,14 +1436,79 @@ export function ThreeViewer({
     let tourDragging = false;
     let lastPointerX = 0;
     let lastPointerY = 0;
+    let lastFreeX: number | null = null;
+    let lastFreeY: number | null = null;
+    let wasPointerLocked = false;
     let orbitDownX = 0;
     let orbitDownY = 0;
+
+    const requestCanvasPointerLock = () => {
+      try {
+        const req = renderer.domElement.requestPointerLock?.() as unknown;
+        if (req && typeof (req as Promise<void>).catch === 'function') {
+          (req as Promise<void>).catch(() => {
+            // Hover fallback inside canvas handles look rotation if pointer lock isn't granted
+          });
+        }
+      } catch {
+        // Fallback smoothly
+      }
+    };
+
+    eng.setFreeLook = (next?: boolean) => {
+      const canEnable =
+        stateRef.current.camMode === 'tour360' &&
+        !stateRef.current.awaitingTourPlacement;
+      const target =
+        typeof next === 'boolean' ? next && canEnable : !stateRef.current.tourFreeLook && canEnable;
+
+      stateRef.current.tourFreeLook = target;
+      setTourFreeLook(target);
+      tourDragging = false;
+      lastFreeX = null;
+      lastFreeY = null;
+
+      if (target) {
+        requestCanvasPointerLock();
+      } else {
+        wasPointerLocked = false;
+        if (document.pointerLockElement === renderer.domElement) {
+          try {
+            document.exitPointerLock?.();
+          } catch {
+            // Ignore
+          }
+        }
+      }
+    };
+
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === renderer.domElement;
+      setIsPointerLocked(locked);
+      if (locked) {
+        wasPointerLocked = true;
+        lastFreeX = null;
+        lastFreeY = null;
+      } else if (wasPointerLocked) {
+        wasPointerLocked = false;
+        stateRef.current.tourFreeLook = false;
+        setTourFreeLook(false);
+        lastFreeX = null;
+        lastFreeY = null;
+      }
+    };
 
     const onDomPointerDown = (e: PointerEvent) => {
       orbitDownX = e.clientX;
       orbitDownY = e.clientY;
       if (stateRef.current.camMode !== 'tour360') {
         eng.cameraTween = null;
+        return;
+      }
+      if (stateRef.current.tourFreeLook) {
+        if (document.pointerLockElement !== renderer.domElement) {
+          requestCanvasPointerLock();
+        }
         return;
       }
       tourDragging = true;
@@ -1465,7 +1539,38 @@ export function ThreeViewer({
         renderer.domElement.style.cursor = match ? 'pointer' : '';
       }
 
-      if (!tourDragging || stateRef.current.camMode !== 'tour360') return;
+      if (stateRef.current.camMode !== 'tour360') return;
+
+      if (stateRef.current.tourFreeLook) {
+        if (document.pointerLockElement === renderer.domElement) {
+          const dx = e.movementX || 0;
+          const dy = e.movementY || 0;
+          if (Math.abs(dx) < 300 && Math.abs(dy) < 300) {
+            eng.targetYaw -= dx * 0.0022;
+            eng.targetPitch = THREE.MathUtils.clamp(eng.targetPitch - dy * 0.0018, -1.25, 1.25);
+          }
+          return;
+        }
+
+        if (e.target === renderer.domElement) {
+          if (lastFreeX !== null && lastFreeY !== null) {
+            const dx = e.clientX - lastFreeX;
+            const dy = e.clientY - lastFreeY;
+            if (Math.abs(dx) < 160 && Math.abs(dy) < 160) {
+              eng.targetYaw -= dx * 0.0026;
+              eng.targetPitch = THREE.MathUtils.clamp(eng.targetPitch - dy * 0.002, -1.25, 1.25);
+            }
+          }
+          lastFreeX = e.clientX;
+          lastFreeY = e.clientY;
+        } else {
+          lastFreeX = null;
+          lastFreeY = null;
+        }
+        return;
+      }
+
+      if (!tourDragging) return;
       const dx = e.clientX - lastPointerX;
       const dy = e.clientY - lastPointerY;
       lastPointerX = e.clientX;
@@ -1520,6 +1625,23 @@ export function ThreeViewer({
         }
       }
       if (stateRef.current.camMode === 'tour360') {
+        const targetTag = (e.target as HTMLElement | null)?.tagName;
+        const isTyping =
+          targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT';
+
+        if (!isTyping && !e.repeat && (e.code === 'KeyP' || e.key.toLowerCase() === 'p')) {
+          if (!stateRef.current.awaitingTourPlacement) {
+            e.preventDefault();
+            eng.setFreeLook(!stateRef.current.tourFreeLook);
+            return;
+          }
+        }
+
+        if (e.key === 'Escape' && stateRef.current.tourFreeLook) {
+          eng.setFreeLook(false);
+          return;
+        }
+
         eng.keysDown.add(e.code);
       }
     };
@@ -1543,6 +1665,7 @@ export function ThreeViewer({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', handleResize);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
 
     let prevTime = performance.now();
     const animate = (now: number) => {
@@ -1585,7 +1708,7 @@ export function ThreeViewer({
           updateCurrentTourUnit(true);
         }
       } else if (stateRef.current.camMode === 'tour360') {
-        const rotSmooth = 1 - Math.exp(-12 * dt);
+        const rotSmooth = 1 - Math.exp(-(stateRef.current.tourFreeLook ? 26 : 12) * dt);
         eng.tourYaw += (eng.targetYaw - eng.tourYaw) * rotSmooth;
         eng.tourPitch += (eng.targetPitch - eng.tourPitch) * rotSmooth;
         applyTourRotation();
@@ -1965,6 +2088,14 @@ export function ThreeViewer({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      if (document.pointerLockElement === renderer.domElement) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // Ignore
+        }
+      }
       controls.dispose();
       renderer.dispose();
       eng.allRenderables.forEach((obj) => {
@@ -2042,7 +2173,9 @@ export function ThreeViewer({
       <div
         ref={hostRef}
         className={`fixed inset-0 h-full w-full ${
-          awaitingTourPlacement ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+          awaitingTourPlacement || (camMode === 'tour360' && tourFreeLook)
+            ? 'cursor-crosshair'
+            : 'cursor-grab active:cursor-grabbing'
         }`}
       />
 
@@ -2267,10 +2400,25 @@ export function ThreeViewer({
               </div>
 
               <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
-                اسحب بهدوء للالتفاف 360°، واستخدم الأسهم أو الخريطة المصغرة للتنقل داخل الغرف.
+                اسحب للالتفاف 360°، أو اضغط <kbd className="rounded border border-slate-300 bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-bold text-slate-800">P</kbd> للالتفاف الحر بالماوس كألعاب الشوتر، واستخدم الأسهم أو WASD للتنقل.
               </p>
 
               <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
+                <span className="text-[11px] font-bold text-slate-700">الالتفاف الحر (حرف P)</span>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.setFreeLook(!tourFreeLook)}
+                  className={`rounded-lg px-2.5 py-1 text-[10px] font-bold text-white transition ${
+                    tourFreeLook
+                      ? 'bg-sky-600 hover:bg-sky-700'
+                      : 'bg-slate-600 hover:bg-slate-700'
+                  }`}
+                >
+                  {tourFreeLook ? 'مفعّل' : 'متوقف'}
+                </button>
+              </div>
+
+              <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
                 <span className="text-[11px] font-bold text-slate-700">تصادم الجدران</span>
                 <button
                   type="button"
@@ -2332,6 +2480,32 @@ export function ThreeViewer({
             </div>
           )}
         </div>
+      )}
+
+      {/* FPS / Shooter Look Mode Crosshair + Status Pill */}
+      {camMode === 'tour360' && tourFreeLook && !loading && !errorMsg && (
+        <>
+          <div className="pointer-events-none fixed left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2">
+            <div className="relative h-5 w-5 opacity-80">
+              <span className="absolute left-1/2 top-0 h-1.5 w-0.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.85)]" />
+              <span className="absolute bottom-0 left-1/2 h-1.5 w-0.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.85)]" />
+              <span className="absolute left-0 top-1/2 h-0.5 w-1.5 -translate-y-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.85)]" />
+              <span className="absolute right-0 top-1/2 h-0.5 w-1.5 -translate-y-1/2 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.85)]" />
+              <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e6c684] shadow-[0_0_4px_rgba(0,0,0,0.9)]" />
+            </div>
+          </div>
+
+          <div className="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-center px-4 sm:top-20">
+            <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-[#c8a45e]/45 bg-[#1d1030]/90 px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-xl">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[#e6c684]" />
+              <span>
+                {isPointerLocked
+                  ? 'وضع الالتفاف الحر (ألعاب الشوتر) مفعّل — حرّك الماوس للنظر • اضغط P أو Esc للرجوع'
+                  : 'وضع الالتفاف الحر مفعّل — حرّك الماوس أو انقر على الشاشة لقفل المؤشر • اضغط P للإلغاء'}
+              </span>
+            </div>
+          </div>
+        </>
       )}
 
       {/* Click-to-place 360° Tour Guide Banner */}
