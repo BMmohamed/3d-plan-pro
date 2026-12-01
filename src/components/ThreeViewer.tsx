@@ -44,18 +44,19 @@ interface ThreeViewerProps {
 
 type CamMode = 'perspective' | 'top90' | 'tour360';
 type BrochureMode = 'closed' | 'compact' | 'expanded' | 'fullscreen';
-type CameraLensKey = '0.6x' | '0.8x' | '1x';
+type CameraLensKey = '0.4x' | '0.6x' | '0.8x';
+const CAMERA_LENS_OPTIONS: readonly CameraLensKey[] = ['0.4x', '0.6x', '0.8x'];
 
 function computeTargetFov(mode: CamMode, lens: CameraLensKey, aspect: number): number {
   if (mode === 'top90') return 44;
-  // Boost vertical FOV on portrait phones so rooms keep the wide 0.6x smartphone camera feel
+  // Boost vertical FOV on portrait phones so rooms preserve a spacious ultra-wide lens feel
   const portraitBoost = aspect > 0 && aspect < 0.9 ? (1 - Math.max(0.42, aspect)) * 22 : 0;
   if (mode === 'tour360') {
-    const base = lens === '0.6x' ? 92 : lens === '0.8x' ? TOUR_FOV : 62;
-    return Math.min(108, Math.round(base + portraitBoost));
+    const base = lens === '0.4x' ? 105 : lens === '0.6x' ? 92 : TOUR_FOV;
+    return Math.min(120, Math.round(base + portraitBoost));
   }
-  const base = lens === '0.6x' ? 66 : lens === '0.8x' ? 54 : 46;
-  return Math.min(82, Math.round(base + portraitBoost * 0.55));
+  const base = lens === '0.4x' ? 76 : lens === '0.6x' ? 66 : 54;
+  return Math.min(92, Math.round(base + portraitBoost * 0.55));
 }
 
 interface MaterialSnapshot {
@@ -411,7 +412,7 @@ export function ThreeViewer({
   const [tourPanelCollapsed, setTourPanelCollapsed] = useState(false);
   const [bottomDockCollapsed, setBottomDockCollapsed] = useState(false);
   const [mobileDpadVisible, setMobileDpadVisible] = useState(true);
-  const [cameraLens, setCameraLens] = useState<CameraLensKey>('0.8x');
+  const [cameraLens, setCameraLens] = useState<CameraLensKey>('0.6x');
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
 
   const [brochureMode, setBrochureMode] = useState<BrochureMode>('closed');
@@ -492,7 +493,7 @@ export function ThreeViewer({
     tourDetectedApt: '',
     minimapVisible: false,
     minimapAutoZoom: true,
-    cameraLens: '0.8x' as CameraLensKey,
+    cameraLens: '0.6x' as CameraLensKey,
     brochureMode: 'closed' as BrochureMode,
   });
 
@@ -2731,7 +2732,7 @@ export function ThreeViewer({
                 <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900/5 px-2.5 py-1.5">
                   <span className="text-[11px] font-bold text-slate-700">عدسة الكاميرا</span>
                   <div className="flex items-center gap-1" dir="ltr">
-                    {(['0.6x', '0.8x', '1x'] as const).map((lens) => (
+                    {CAMERA_LENS_OPTIONS.map((lens) => (
                       <button
                         key={lens}
                         type="button"
@@ -2741,7 +2742,13 @@ export function ThreeViewer({
                             ? 'bg-sky-600 text-white shadow-sm'
                             : 'bg-white/75 text-slate-700 hover:bg-sky-500/15'
                         }`}
-                        title={lens === '0.6x' ? 'عدسة واسعة جداً لإظهار اتساع المكان' : undefined}
+                        title={
+                          lens === '0.4x'
+                            ? 'عدسة فائقة الاتساع لإظهار أقصى مساحة ممكنة'
+                            : lens === '0.6x'
+                              ? 'عدسة واسعة مريحة جداً'
+                              : undefined
+                        }
                       >
                         {lens}
                       </button>
@@ -3078,7 +3085,7 @@ export function ThreeViewer({
                 <span>إظهار القوائم</span>
               </button>
               <div className="flex items-center gap-1 rounded-xl bg-slate-900/5 p-0.5" dir="ltr">
-                {(['0.6x', '0.8x', '1x'] as const).map((lens) => (
+                {CAMERA_LENS_OPTIONS.map((lens) => (
                   <button
                     key={lens}
                     type="button"
@@ -3187,14 +3194,14 @@ export function ThreeViewer({
 
                 <div className="mx-0.5 hidden h-5 w-px bg-slate-300/80 sm:block" />
 
-                {/* Camera Lens Preset Switcher (0.6x Wide / 0.8x / 1x) */}
+                {/* Camera Lens Preset Switcher (0.4x Ultra-Wide / 0.6x / 0.8x) */}
                 <div
                   className="flex items-center gap-1 rounded-xl bg-slate-900/5 px-1.5 py-1"
-                  title="فتحة عدسة الكاميرا — اختر 0.6x لإظهار المكان باتساع أكبر"
+                  title="فتحة عدسة الكاميرا — اختر 0.4x أو 0.6x لإظهار المكان بأكبر اتساع"
                 >
                   <span className="px-1 text-[10px] font-extrabold text-slate-600">العدسة</span>
                   <div className="flex items-center gap-0.5" dir="ltr">
-                    {(['0.6x', '0.8x', '1x'] as const).map((lens) => (
+                    {CAMERA_LENS_OPTIONS.map((lens) => (
                       <button
                         key={lens}
                         type="button"
