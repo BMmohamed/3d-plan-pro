@@ -623,35 +623,37 @@ export function AdminDashboard() {
 
   if (authChecking) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100 dark:bg-[#060b16]">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-sky-500/20 border-t-sky-600" />
+      <div className="flex min-h-screen items-center justify-center bg-[#1D1233]">
+        <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#CBB07A]/25 border-t-[#DFC080]" />
       </div>
     );
   }
 
   if (!authed) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center overflow-hidden p-4 arch-grid-bg">
-        <div className="pointer-events-none fixed inset-0 -z-10">
-          <div className="absolute top-1/4 right-1/4 h-96 w-96 rounded-full bg-sky-500/20 blur-[120px]" />
-          <div className="absolute bottom-1/4 left-1/4 h-96 w-96 rounded-full bg-teal-500/15 blur-[120px]" />
-        </div>
-
-        <div className="glass-panel w-full max-w-md rounded-[2rem] p-8 shadow-2xl">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-600 to-teal-600 text-white shadow-lg shadow-sky-600/25">
-            <Lock className="h-7 w-7" />
+      <div className="flex min-h-screen items-center justify-center bg-[#1D1233] p-5 text-[#F7F2E8]">
+        <div className="w-full max-w-md rounded-md border border-[#CBB07A]/35 bg-[#25183F] p-8 shadow-xl shadow-black/35">
+          <div className="flex flex-col items-center text-center">
+            <img
+              src="/brand/pro-logo.png"
+              alt="شعار PRO عقارات"
+              className="h-16 w-16 object-contain"
+            />
+            <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-[#DFC080]">
+              <Lock className="h-3.5 w-3.5" />
+              <span>شركة PRO للاستثمار والتطوير العقاري</span>
+            </span>
+            <h1 className="mt-1.5 text-2xl font-extrabold text-[#FFFFFF]">
+              لوحة تحكم المخططات
+            </h1>
+            <p className="mt-1 text-xs text-[#A99EBE]">
+              منطقة إدارية خاصة — أدخل كلمة المرور للمتابعة
+            </p>
           </div>
 
-          <h1 className="mt-5 text-center text-2xl font-extrabold text-slate-900 dark:text-white">
-            لوحة تحكم المخططات
-          </h1>
-          <p className="mt-1.5 text-center text-sm text-slate-500 dark:text-slate-400">
-            منطقة إدارية خاصة — أدخل كلمة المرور للمتابعة
-          </p>
-
-          <form onSubmit={handleLogin} className="mt-6 space-y-4">
+          <form onSubmit={handleLogin} className="mt-7 space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+              <label className="mb-1.5 block text-xs font-bold text-[#D7CFE4]">
                 كلمة المرور
               </label>
               <div className="relative">
@@ -661,12 +663,12 @@ export function AdminDashboard() {
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="أدخل كلمة المرور..."
                   autoFocus
-                  className="w-full rounded-2xl border border-slate-200 bg-white/85 px-4 py-3 pl-11 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:ring-4 focus:ring-sky-500/15 dark:border-white/15 dark:bg-slate-900/80 dark:text-white"
+                  className="w-full rounded-sm border border-[#CBB07A]/30 bg-[#130B22] px-4 py-3 pl-11 text-sm text-[#FFFFFF] placeholder-[#8E82A4] outline-none transition-colors focus:border-[#DFC080]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A99EBE] hover:text-[#DFC080]"
                 >
                   {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -674,25 +676,25 @@ export function AdminDashboard() {
             </div>
 
             {authError && (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-300">
+              <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-bold text-rose-300">
                 {authError}
               </div>
             )}
 
             <button
               type="submit"
-              className="w-full rounded-2xl bg-gradient-to-l from-sky-600 to-teal-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-sky-600/25 transition hover:from-sky-500 hover:to-teal-500"
+              className="w-full cursor-pointer rounded-sm bg-[#CBB07A] py-3 text-sm font-extrabold text-[#130B22] transition-colors hover:bg-[#DFC080]"
             >
               دخول إلى لوحة الإدارة
             </button>
           </form>
 
-          <div className="mt-6 text-center">
+          <div className="mt-6 border-t border-[#CBB07A]/20 pt-5 text-center">
             <Link
               href="/"
-              className="text-xs font-semibold text-slate-500 underline-offset-4 hover:text-sky-600 hover:underline dark:text-slate-400"
+              className="text-xs font-semibold text-[#A99EBE] transition-colors hover:text-[#DFC080]"
             >
-              العودة إلى معرض المخططات الرئيسي
+              ← العودة إلى معرض المخططات الرئيسي
             </Link>
           </div>
         </div>
@@ -701,56 +703,67 @@ export function AdminDashboard() {
   }
 
   return (
-    <div className="min-h-screen pb-16 arch-grid-bg">
+    <div className="min-h-screen bg-[#1D1233] pb-20 text-[#F7F2E8]">
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-6 left-6 z-50 flex max-w-md items-center gap-2.5 rounded-2xl border border-white/40 bg-slate-900/90 px-4 py-3 text-xs font-bold text-white shadow-2xl backdrop-blur-xl dark:bg-white dark:text-slate-900">
+        <div className="fixed bottom-6 left-6 z-50 flex max-w-md items-center gap-2.5 rounded-sm border border-[#CBB07A]/50 bg-[#130B22] px-4 py-3 text-xs font-bold text-[#F7F2E8] shadow-2xl">
           <CheckCircle2
             className={`h-4 w-4 shrink-0 ${
               toast.type === 'error'
                 ? 'text-rose-400'
                 : toast.type === 'info'
-                ? 'text-sky-400'
-                : 'text-emerald-400'
+                  ? 'text-[#DFC080]'
+                  : 'text-[#6FC4A2]'
             }`}
           />
           <span>{toast.text}</span>
         </div>
       )}
 
-      {/* Top Admin Header */}
-      <header className="sticky top-0 z-30 border-b border-white/50 bg-white/75 backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/75">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-600 to-teal-600 text-white shadow-md">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
+      {/* Top Admin Header matching Homepage */}
+      <header className="sticky top-0 z-30 w-full border-b border-[#CBB07A]/40 bg-[#130B22] shadow-md shadow-black/25">
+        <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-4 px-5 py-3.5 sm:px-8 lg:px-12">
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/brand/pro-logo.png"
+              alt="شعار PRO عقارات"
+              className="h-11 w-11 object-contain"
+            />
             <div>
-              <h1 className="text-base font-extrabold text-slate-900 dark:text-white">
-                إدارة المخططات ثلاثية الأبعاد
-              </h1>
-              <div className="flex items-center gap-2 text-xs">
-                <span
-                  className={`inline-flex items-center gap-1 font-semibold ${
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-extrabold tracking-tight text-[#DFC080] sm:text-xl">
+                  إدارة المخططات ثلاثية الأبعاد
+                </h1>
+                <ShieldCheck className="hidden h-4 w-4 text-[#CBB07A] sm:inline" />
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                <HardDrive
+                  className={`h-3.5 w-3.5 ${
                     backendStatus?.storageMode === 'supabase' || diskWritable
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-amber-600 dark:text-amber-400'
+                      ? 'text-[#6FC4A2]'
+                      : 'text-[#DFC080]'
+                  }`}
+                />
+                <span
+                  className={`font-semibold ${
+                    backendStatus?.storageMode === 'supabase' || diskWritable
+                      ? 'text-[#6FC4A2]'
+                      : 'text-[#DFC080]'
                   }`}
                 >
-                  <HardDrive className="h-3.5 w-3.5" />
                   {backendStatus?.storageMode === 'supabase'
                     ? 'متصل بسحابة Supabase (تخزين دائم ومشترك لجميع المستخدمين)'
                     : diskWritable
                       ? 'حفظ مباشر في مجلد public/projects'
                       : backendStatus?.supabase.error
-                        ? 'مشكلة في إعداد مفاتيح Supabase — راجع صندوق التشخيص أدناه'
+                        ? 'مشكلة في إعداد مفاتيح Supabase — راجع التشخيص أدناه'
                         : backendStatus?.supabase.configured &&
                             (!backendStatus.supabase.schemaReady ||
                               !backendStatus.supabase.bucketReady)
-                          ? 'مربوط بـ Supabase — يلزم تنفيذ ملف SQL Migration لإنشاء الجدول والمخزن'
+                          ? 'مربوط بـ Supabase — يلزم تنفيذ ملف SQL Migration'
                           : backendStatus?.supabasePublicConfigured &&
                               !backendStatus?.supabase.configured
-                            ? 'أضف مفتاح SUPABASE_SECRET_KEY في إعدادات الخادم لتفعيل التخزين السحابي'
+                            ? 'أضف مفتاح SUPABASE_SECRET_KEY في إعدادات الخادم'
                             : 'تخزين محلي في المتصفح (LocalStorage + IndexedDB)'}
                 </span>
               </div>
@@ -760,14 +773,15 @@ export function AdminDashboard() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/"
-              className="rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-white dark:border-white/15 dark:bg-slate-900/80 dark:text-slate-200"
+              className="rounded-sm border border-[#CBB07A]/35 bg-[#25183F] px-3.5 py-2 text-xs font-bold text-[#F7F2E8] transition-colors hover:border-[#CBB07A] hover:text-[#DFC080]"
             >
               معاينة المعرض الرئيسي
             </Link>
 
             <button
+              type="button"
               onClick={() => downloadProjectsJson(projects)}
-              className="flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs font-bold text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-300"
+              className="flex cursor-pointer items-center gap-1.5 rounded-sm border border-[#CBB07A]/35 bg-[#1D1233] px-3.5 py-2 text-xs font-bold text-[#DFC080] transition-colors hover:bg-[#25183F]"
               title="تنزيل ملف projects.json لوضعه في مجلد public/projects عند النشر"
             >
               <Download className="h-3.5 w-3.5" />
@@ -775,23 +789,26 @@ export function AdminDashboard() {
             </button>
 
             <button
+              type="button"
               onClick={() => setShowPassSettings((v) => !v)}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-white dark:border-white/15 dark:bg-slate-900/80 dark:text-slate-200"
+              className="flex cursor-pointer items-center gap-1.5 rounded-sm border border-[#CBB07A]/35 bg-[#1D1233] px-3.5 py-2 text-xs font-bold text-[#D7CFE4] transition-colors hover:border-[#CBB07A] hover:text-[#DFC080]"
             >
               <KeyRound className="h-3.5 w-3.5" />
               <span>تغيير كلمة المرور</span>
             </button>
 
             <button
+              type="button"
               onClick={toggleTheme}
-              className="rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2 text-xs font-bold text-slate-700 dark:border-white/15 dark:bg-slate-900/80 dark:text-slate-200"
+              className="cursor-pointer rounded-sm border border-[#CBB07A]/25 bg-[#1D1233] px-3 py-2 text-xs font-bold text-[#A99EBE] transition-colors hover:text-[#F7F2E8]"
             >
               {theme === 'dark' ? 'فاتح' : 'داكن'}
             </button>
 
             <button
+              type="button"
               onClick={handleLogout}
-              className="flex items-center gap-1.5 rounded-xl bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-500/20 dark:text-rose-300"
+              className="flex cursor-pointer items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-300 transition-colors hover:bg-rose-500/20"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>خروج</span>
@@ -800,18 +817,18 @@ export function AdminDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-8 px-4 pt-8 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-[1380px] space-y-10 px-5 pt-8 sm:px-8 lg:px-12">
         {/* Live Supabase Connection Diagnostics Banner (shown only until Supabase cloud mode is active) */}
         {backendStatus && backendStatus.storageMode !== 'supabase' && (
-          <section className="rounded-3xl border border-amber-500/35 bg-amber-500/10 p-5 text-xs shadow-lg dark:border-amber-400/25 dark:bg-amber-950/30">
+          <section className="rounded-md border border-[#CBB07A]/45 bg-[#25183F] p-5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-extrabold text-amber-800 dark:text-amber-300">
+              <h2 className="text-sm font-extrabold text-[#DFC080]">
                 تشخيص ربط قاعدة بيانات Supabase (غير مكتمل بعد في هذه البيئة)
               </h2>
               <button
                 type="button"
                 onClick={refreshData}
-                className="inline-flex items-center gap-1 rounded-xl border border-amber-500/35 bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-500/25 dark:text-amber-200"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-sm border border-[#CBB07A]/45 bg-[#130B22] px-3 py-1 text-[11px] font-bold text-[#DFC080] hover:bg-[#CBB07A] hover:text-[#130B22]"
               >
                 <RefreshCw className="h-3 w-3" />
                 <span>إعادة الفحص الآن</span>
@@ -819,18 +836,18 @@ export function AdminDashboard() {
             </div>
 
             {backendStatus.apiError ? (
-              <p className="mt-2 font-bold text-rose-600 dark:text-rose-400">
-                تعذر الوصول إلى واجهة الخادم (/api/admin/auth): {backendStatus.apiError} — تأكد من نشر التحديثات على Netlify أو استخدام خادم Next.js.
+              <p className="mt-2 font-bold text-rose-400">
+                تعذر الوصول إلى واجهة الخادم (/api/admin/auth): {backendStatus.apiError} — تأكد من نشر التحديثات على الاستضافة أو استخدام خادم Next.js.
               </p>
             ) : (
               <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-white/15 bg-white/60 px-3 py-2 dark:bg-slate-900/60">
-                  <div className="font-mono text-[10px] text-slate-500">NEXT_PUBLIC_SUPABASE_URL</div>
+                <div className="rounded-sm border border-[#CBB07A]/20 bg-[#130B22] px-3 py-2">
+                  <div className="font-mono text-[10px] text-[#A99EBE]">NEXT_PUBLIC_SUPABASE_URL</div>
                   <div
                     className={`mt-0.5 font-bold ${
                       (backendStatus.supabase.urlConfigured ?? backendStatus.supabasePublicConfigured)
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-rose-600 dark:text-rose-400'
+                        ? 'text-[#6FC4A2]'
+                        : 'text-rose-400'
                     }`}
                   >
                     {(backendStatus.supabase.urlConfigured ?? backendStatus.supabasePublicConfigured)
@@ -839,14 +856,14 @@ export function AdminDashboard() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/15 bg-white/60 px-3 py-2 dark:bg-slate-900/60">
-                  <div className="font-mono text-[10px] text-slate-500">NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</div>
+                <div className="rounded-sm border border-[#CBB07A]/20 bg-[#130B22] px-3 py-2">
+                  <div className="font-mono text-[10px] text-[#A99EBE]">NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</div>
                   <div
                     className={`mt-0.5 font-bold ${
                       (backendStatus.supabase.publishableConfigured ??
                         backendStatus.supabasePublicConfigured)
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-rose-600 dark:text-rose-400'
+                        ? 'text-[#6FC4A2]'
+                        : 'text-rose-400'
                     }`}
                   >
                     {(backendStatus.supabase.publishableConfigured ??
@@ -856,13 +873,13 @@ export function AdminDashboard() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/15 bg-white/60 px-3 py-2 dark:bg-slate-900/60">
-                  <div className="font-mono text-[10px] text-slate-500">SUPABASE_SECRET_KEY</div>
+                <div className="rounded-sm border border-[#CBB07A]/20 bg-[#130B22] px-3 py-2">
+                  <div className="font-mono text-[10px] text-[#A99EBE]">SUPABASE_SECRET_KEY</div>
                   <div
                     className={`mt-0.5 font-bold ${
                       backendStatus.supabase.configured && backendStatus.supabase.adminPrivilegeOk !== false
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-rose-600 dark:text-rose-400'
+                        ? 'text-[#6FC4A2]'
+                        : 'text-rose-400'
                     }`}
                   >
                     {backendStatus.supabase.configured && backendStatus.supabase.adminPrivilegeOk !== false
@@ -873,13 +890,13 @@ export function AdminDashboard() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/15 bg-white/60 px-3 py-2 dark:bg-slate-900/60">
-                  <div className="font-mono text-[10px] text-slate-500">الجداول + حاوية Storage</div>
+                <div className="rounded-sm border border-[#CBB07A]/20 bg-[#130B22] px-3 py-2">
+                  <div className="font-mono text-[10px] text-[#A99EBE]">الجداول + حاوية Storage</div>
                   <div
                     className={`mt-0.5 font-bold ${
                       backendStatus.supabase.schemaReady && backendStatus.supabase.bucketReady
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-700 dark:text-amber-300'
+                        ? 'text-[#6FC4A2]'
+                        : 'text-[#DFC080]'
                     }`}
                   >
                     {backendStatus.supabase.schemaReady && backendStatus.supabase.bucketReady
@@ -891,16 +908,15 @@ export function AdminDashboard() {
             )}
 
             {backendStatus.supabase.error && (
-              <p className="mt-2.5 rounded-xl bg-rose-500/10 px-3 py-2 font-bold text-rose-700 dark:text-rose-300">
+              <p className="mt-2.5 rounded-sm bg-rose-500/10 px-3 py-2 font-bold text-rose-300">
                 السبب المكتشف: {backendStatus.supabase.error}
               </p>
             )}
 
             {!backendStatus.supabasePublicConfigured && (
-              <p className="mt-2 text-slate-700 dark:text-slate-300">
-                ملاحظة: إذا كنت على Netlify وأضفت المتغيرات الآن، اضغط في Netlify على{' '}
-                <strong dir="ltr">Deploys → Trigger deploy → Clear cache and deploy site</strong>{' '}
-                لأن قيم <code dir="ltr">NEXT_PUBLIC_*</code> لا تُقرأ إلا أثناء عملية البناء.
+              <p className="mt-2 text-[#D7CFE4]">
+                ملاحظة: بعد إضافة المتغيرات في الاستضافة، أعد النشر ليقرأ البناء قيم{' '}
+                <code dir="ltr">NEXT_PUBLIC_*</code>.
               </p>
             )}
           </section>
@@ -908,44 +924,45 @@ export function AdminDashboard() {
 
         {/* Password Change Collapsible Panel */}
         {showPassSettings && (
-          <section className="glass-panel rounded-3xl p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900 dark:text-white">
-                <KeyRound className="h-5 w-5 text-sky-600" />
+          <section className="rounded-md border border-[#CBB07A]/35 bg-[#25183F] p-5 sm:p-6">
+            <div className="mb-4 flex items-center justify-between border-b border-[#CBB07A]/20 pb-3">
+              <h2 className="flex items-center gap-2 text-base font-extrabold text-[#FFFFFF]">
+                <KeyRound className="h-4 w-4 text-[#DFC080]" />
                 <span>تعديل كلمة مرور لوحة التحكم</span>
               </h2>
               <button
+                type="button"
                 onClick={() => setShowPassSettings(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-900/5"
+                className="cursor-pointer rounded-sm p-1 text-[#A99EBE] hover:text-[#FFFFFF]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleChangePassword} className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+            <form onSubmit={handleChangePassword} className="grid grid-cols-1 gap-3 sm:grid-cols-4">
               <input
                 type="password"
                 value={currPassInput}
                 onChange={(e) => setCurrPassInput(e.target.value)}
                 placeholder="كلمة المرور الحالية"
-                className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                className="rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3.5 py-2.5 text-sm text-[#FFFFFF] placeholder-[#8E82A4] outline-none focus:border-[#DFC080]"
               />
               <input
                 type="password"
                 value={newPassInput}
                 onChange={(e) => setNewPassInput(e.target.value)}
                 placeholder="كلمة المرور الجديدة"
-                className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                className="rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3.5 py-2.5 text-sm text-[#FFFFFF] placeholder-[#8E82A4] outline-none focus:border-[#DFC080]"
               />
               <input
                 type="password"
                 value={confirmPassInput}
                 onChange={(e) => setConfirmPassInput(e.target.value)}
                 placeholder="تأكيد كلمة المرور"
-                className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                className="rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3.5 py-2.5 text-sm text-[#FFFFFF] placeholder-[#8E82A4] outline-none focus:border-[#DFC080]"
               />
               <button
                 type="submit"
-                className="rounded-2xl bg-sky-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-sky-700"
+                className="cursor-pointer rounded-sm bg-[#CBB07A] px-5 py-2.5 text-sm font-extrabold text-[#130B22] transition-colors hover:bg-[#DFC080]"
               >
                 حفظ كلمة المرور
               </button>
@@ -953,21 +970,25 @@ export function AdminDashboard() {
           </section>
         )}
 
-        {/* Add / Edit Plan Form */}
-        <section ref={formRef} className="glass-panel rounded-[2rem] p-6 sm:p-8 shadow-xl">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        {/* Add / Edit Plan Form (flat editorial structure without nested card frames) */}
+        <section ref={formRef}>
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#CBB07A]/25 pb-5">
             <div>
-              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
+              <span className="text-xs font-bold tracking-wide text-[#CBB07A]">
+                {editingId ? 'تحديث مخطط قائم' : 'إدارة المخططات والوحدات'}
+              </span>
+              <h2 className="mt-1 text-2xl font-extrabold text-[#FFFFFF]">
                 {editingId ? 'تعديل بيانات المخطط' : 'إضافة مخطط معماري جديد'}
               </h2>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-[#A99EBE]">
                 ارفع مجلداً كاملاً أو اختر ملفات OBJ + MTL أو ملف HTML مستقل وحدد الشقق التابعة له.
               </p>
             </div>
             {editingId && (
               <button
+                type="button"
                 onClick={resetForm}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10"
+                className="flex cursor-pointer items-center gap-1.5 rounded-sm border border-[#CBB07A]/45 bg-[#25183F] px-3.5 py-2 text-xs font-bold text-[#DFC080] transition-colors hover:bg-[#CBB07A] hover:text-[#130B22]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>إلغاء التعديل وإضافة جديد</span>
@@ -975,7 +996,7 @@ export function AdminDashboard() {
             )}
           </div>
 
-          <form onSubmit={handleSavePlan} className="space-y-6">
+          <form onSubmit={handleSavePlan} className="space-y-8">
             {/* Folder / Drag-and-Drop Importer */}
             <div
               onDragOver={(e) => e.preventDefault()}
@@ -984,18 +1005,19 @@ export function AdminDashboard() {
                 const files = await extractFilesFromDataTransfer(e.dataTransfer);
                 await handleFolderOrFilesPicked(files);
               }}
-              className="rounded-3xl border-2 border-dashed border-sky-500/35 bg-sky-500/5 p-5 text-center transition hover:border-sky-500/60"
+              className="rounded-md border border-dashed border-[#CBB07A]/45 bg-[#25183F] p-6 text-center transition-colors hover:border-[#DFC080]"
             >
-              <FolderUp className="mx-auto h-9 w-9 text-sky-600 dark:text-sky-400" />
-              <p className="mt-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+              <FolderUp className="mx-auto h-9 w-9 text-[#DFC080]" />
+              <p className="mt-2.5 text-sm font-bold text-[#FFFFFF]">
                 اسحب ملفات المخطط أو المجلد هنا — أو اختر مجلداً كاملاً دفعة واحدة
               </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                يتعرف النظام تلقائياً على ملفات <code className="font-mono">.obj</code> و{' '}
-                <code className="font-mono">.mtl</code> والخامات أو <code className="font-mono">.html</code> وصورة الغلاف ويستخرج أسماء الشقق.
+              <p className="mt-1 text-xs text-[#A99EBE]">
+                يتعرف النظام تلقائياً على ملفات <code className="font-mono text-[#DFC080]">.obj</code> و{' '}
+                <code className="font-mono text-[#DFC080]">.mtl</code> والخامات أو{' '}
+                <code className="font-mono text-[#DFC080]">.html</code> وصورة الغلاف ويستخرج أسماء الشقق.
               </p>
 
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <input
                   ref={folderInputRef}
                   type="file"
@@ -1007,13 +1029,13 @@ export function AdminDashboard() {
                 <button
                   type="button"
                   onClick={() => folderInputRef.current?.click()}
-                  className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-sky-700"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-sm bg-[#CBB07A] px-5 py-2.5 text-xs font-extrabold text-[#130B22] transition-colors hover:bg-[#DFC080]"
                 >
                   <FolderUp className="h-4 w-4" />
                   <span>رفع مجلد مشروع كامل</span>
                 </button>
 
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white/80 px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-white dark:border-white/15 dark:bg-slate-900/80 dark:text-slate-200">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-sm border border-[#CBB07A]/45 bg-[#130B22] px-5 py-2.5 text-xs font-bold text-[#F7F2E8] transition-colors hover:border-[#CBB07A] hover:text-[#DFC080]">
                   <Upload className="h-4 w-4" />
                   <span>رفع ملفات متعددة</span>
                   <input
@@ -1027,21 +1049,21 @@ export function AdminDashboard() {
               </div>
             </div>
 
-            {/* Viewer Type Toggle + File Pickers */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <div className="space-y-4">
+            {/* Viewer Type Toggle + File Pickers & Metadata */}
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+              <div className="space-y-5">
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  <label className="mb-2 block text-xs font-bold text-[#D7CFE4]">
                     نوع المخطط ثلاثي الأبعاد
                   </label>
-                  <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-900/5 p-1 dark:bg-white/5">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-sm border border-[#CBB07A]/25 bg-[#130B22] p-1">
                     <button
                       type="button"
                       onClick={() => setForm((p) => ({ ...p, viewerType: 'obj' }))}
-                      className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+                      className={`flex cursor-pointer items-center justify-center gap-2 rounded-sm py-2.5 text-xs font-bold transition-colors ${
                         form.viewerType === 'obj'
-                          ? 'bg-sky-600 text-white shadow-sm'
-                          : 'text-slate-600 dark:text-slate-300'
+                          ? 'bg-[#CBB07A] text-[#130B22]'
+                          : 'text-[#A99EBE] hover:text-[#FFFFFF]'
                       }`}
                     >
                       <Box className="h-4 w-4" />
@@ -1050,10 +1072,10 @@ export function AdminDashboard() {
                     <button
                       type="button"
                       onClick={() => setForm((p) => ({ ...p, viewerType: 'html' }))}
-                      className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+                      className={`flex cursor-pointer items-center justify-center gap-2 rounded-sm py-2.5 text-xs font-bold transition-colors ${
                         form.viewerType === 'html'
-                          ? 'bg-sky-600 text-white shadow-sm'
-                          : 'text-slate-600 dark:text-slate-300'
+                          ? 'bg-[#CBB07A] text-[#130B22]'
+                          : 'text-[#A99EBE] hover:text-[#FFFFFF]'
                       }`}
                     >
                       <FileCode2 className="h-4 w-4" />
@@ -1063,9 +1085,9 @@ export function AdminDashboard() {
                 </div>
 
                 {form.viewerType === 'obj' ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      <label className="mb-1.5 block text-xs font-bold text-[#D7CFE4]">
                         ملف النموذج (.obj)
                       </label>
                       <input
@@ -1073,9 +1095,9 @@ export function AdminDashboard() {
                         value={form.objFile}
                         onChange={(e) => setForm((p) => ({ ...p, objFile: e.target.value }))}
                         placeholder="/models/plan.obj"
-                        className="mb-1.5 w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-xs outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                        className="mb-1.5 w-full rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3 py-2 text-xs text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                       />
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-sky-600 hover:underline dark:text-sky-400">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-[#DFC080] hover:underline">
                         <Upload className="h-3.5 w-3.5" />
                         <span>{objFileBlob ? objFileBlob.name : 'اختر ملف .obj من جهازك'}</span>
                         <input
@@ -1088,7 +1110,7 @@ export function AdminDashboard() {
                     </div>
 
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      <label className="mb-1.5 block text-xs font-bold text-[#D7CFE4]">
                         ملف الخامات (.mtl) اختياري
                       </label>
                       <input
@@ -1096,9 +1118,9 @@ export function AdminDashboard() {
                         value={form.mtlFile}
                         onChange={(e) => setForm((p) => ({ ...p, mtlFile: e.target.value }))}
                         placeholder="/models/plan.mtl"
-                        className="mb-1.5 w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-xs outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                        className="mb-1.5 w-full rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3 py-2 text-xs text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                       />
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-sky-600 hover:underline dark:text-sky-400">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-[#DFC080] hover:underline">
                         <Upload className="h-3.5 w-3.5" />
                         <span>{mtlFileBlob ? mtlFileBlob.name : 'اختر ملف .mtl من جهازك'}</span>
                         <input
@@ -1110,13 +1132,13 @@ export function AdminDashboard() {
                       </label>
                     </div>
 
-                    <div className="sm:col-span-2 rounded-2xl border border-slate-200/80 bg-white/60 p-3 dark:border-white/10 dark:bg-slate-900/50">
+                    <div className="sm:col-span-2 border-r-2 border-[#CBB07A] bg-[#25183F] p-3.5 pr-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                          <div className="text-xs font-bold text-[#FFFFFF]">
                             صور الخامات والمواد (Textures - PNG / JPG)
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="mt-0.5 text-[11px] text-[#A99EBE]">
                             {textureBlobs.length > 0
                               ? `تم إرفاق ${textureBlobs.length} من صور الخامات (${textureBlobs.map((t) => t.name).join('، ')})`
                               : editingId &&
@@ -1132,7 +1154,7 @@ export function AdminDashboard() {
                               : 'مهمة لإظهار خامة الجدران والآجر بدلاً من اللون الداكن'}
                           </div>
                         </div>
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600/15 px-3 py-1.5 text-[11px] font-bold text-sky-700 transition hover:bg-sky-600 hover:text-white dark:text-sky-300">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-[#CBB07A]/50 bg-[#130B22] px-3 py-1.5 text-[11px] font-bold text-[#DFC080] transition-colors hover:bg-[#CBB07A] hover:text-[#130B22]">
                           <Upload className="h-3.5 w-3.5" />
                           <span>رفع صور الخامات</span>
                           <input
@@ -1146,8 +1168,8 @@ export function AdminDashboard() {
                       </div>
 
                       {expectedMtlTextures.length > 0 && (
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <span className="font-semibold text-slate-500 dark:text-slate-400">
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="font-semibold text-[#A99EBE]">
                             خامات ملف MTL:
                           </span>
                           {expectedMtlTextures.map((texName) => {
@@ -1157,10 +1179,10 @@ export function AdminDashboard() {
                             return (
                               <span
                                 key={texName}
-                                className={`rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                className={`rounded-sm px-2 py-0.5 font-mono text-[10px] font-bold ${
                                   hasTex
-                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    ? 'bg-[#6FC4A2]/15 text-[#6FC4A2]'
+                                    : 'bg-[#CBB07A]/15 text-[#DFC080]'
                                 }`}
                               >
                                 {texName} {hasTex ? '✓' : '— يُفضل إرفاقها'}
@@ -1173,7 +1195,7 @@ export function AdminDashboard() {
                   </div>
                 ) : (
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <label className="mb-1.5 block text-xs font-bold text-[#D7CFE4]">
                       ملف HTML المستقل
                     </label>
                     <input
@@ -1181,9 +1203,9 @@ export function AdminDashboard() {
                       value={form.htmlFile}
                       onChange={(e) => setForm((p) => ({ ...p, htmlFile: e.target.value }))}
                       placeholder="/projects/html-plans/plan.html"
-                      className="mb-1.5 w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-xs outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                      className="mb-1.5 w-full rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3 py-2 text-xs text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                     />
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-sky-600 hover:underline dark:text-sky-400">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-[#DFC080] hover:underline">
                       <Upload className="h-3.5 w-3.5" />
                       <span>{htmlFileBlob ? htmlFileBlob.name : 'اختر ملف .html من جهازك'}</span>
                       <input
@@ -1203,16 +1225,16 @@ export function AdminDashboard() {
                 )}
 
                 {detectedObjGroups.length > 0 && (
-                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+                  <div className="border-r-2 border-[#6FC4A2] bg-[#25183F] p-3 pr-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                      <span className="flex items-center gap-1.5 text-xs font-bold text-[#6FC4A2]">
                         <Sparkles className="h-4 w-4" />
                         تم اكتشاف مجموعات داخل OBJ: {detectedObjGroups.join('، ')}
                       </span>
                       <button
                         type="button"
                         onClick={applyDetectedGroups}
-                        className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                        className="cursor-pointer rounded-sm bg-[#6FC4A2] px-3 py-1 text-[11px] font-extrabold text-[#130B22] hover:opacity-90"
                       >
                         اعتمادها كشقق
                       </button>
@@ -1225,7 +1247,7 @@ export function AdminDashboard() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <label className="mb-1.5 block text-xs font-bold text-[#D7CFE4]">
                       اسم المخطط / الكتلة *
                     </label>
                     <input
@@ -1234,12 +1256,12 @@ export function AdminDashboard() {
                       onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
                       placeholder="مثال: برج النخيل - الكتلة أ"
                       required
-                      className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                      className="w-full rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3.5 py-2.5 text-sm text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <label className="mb-1.5 block text-xs font-bold text-[#D7CFE4]">
                       الطابق
                     </label>
                     <input
@@ -1247,13 +1269,13 @@ export function AdminDashboard() {
                       value={form.floor}
                       onChange={(e) => setForm((p) => ({ ...p, floor: e.target.value }))}
                       placeholder="مثال: الدور الأول المتكرر"
-                      className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2.5 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                      className="w-full rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3.5 py-2.5 text-sm text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  <label className="mb-1.5 block text-xs font-bold text-[#D7CFE4]">
                     وصف المخطط
                   </label>
                   <textarea
@@ -1261,13 +1283,13 @@ export function AdminDashboard() {
                     value={form.description}
                     onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
                     placeholder="وصف مختصر يظهر للعملاء في بطاقة المشروع..."
-                    className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2 text-sm outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                    className="w-full rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3.5 py-2 text-sm text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                   />
                 </div>
 
                 {/* Cover image selector */}
-                <div className="flex flex-wrap items-center gap-4">
-                  <div className="h-20 w-32 overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 dark:border-white/15">
+                <div className="flex flex-wrap items-center gap-4 pt-1">
+                  <div className="h-20 w-32 shrink-0 overflow-hidden rounded-sm border border-[#CBB07A]/35 bg-[#130B22]">
                     {thumbnailPreviewUrl ? (
                       <img
                         src={thumbnailPreviewUrl}
@@ -1284,11 +1306,11 @@ export function AdminDashboard() {
                   </div>
 
                   <div className="flex-1 space-y-2">
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <label className="block text-xs font-bold text-[#D7CFE4]">
                       صورة الغلاف
                     </label>
                     <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900/5 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-900/10 dark:bg-white/10 dark:text-slate-200">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-[#CBB07A]/40 bg-[#25183F] px-3 py-1.5 text-xs font-bold text-[#DFC080] hover:bg-[#CBB07A] hover:text-[#130B22]">
                         <Upload className="h-3.5 w-3.5" />
                         <span>رفع صورة غلاف</span>
                         <input
@@ -1308,7 +1330,7 @@ export function AdminDashboard() {
                           setThumbnailFileBlob(undefined);
                           setForm((p) => ({ ...p, thumbnail: e.target.value }));
                         }}
-                        className="rounded-xl border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs outline-none dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                        className="rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-2.5 py-1.5 text-xs text-[#FFFFFF] outline-none focus:border-[#DFC080]"
                       >
                         {PRESET_THUMBNAILS.map((t) => (
                           <option key={t.value} value={t.value}>
@@ -1322,14 +1344,14 @@ export function AdminDashboard() {
               </div>
             </div>
 
-            {/* Apartments List Editor */}
-            <div className="rounded-3xl border border-slate-200/70 bg-white/50 p-5 dark:border-white/10 dark:bg-white/5">
+            {/* Apartments List Editor (clean editorial rows with hairline gold dividers) */}
+            <div className="border-t border-[#CBB07A]/25 pt-8">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  <h3 className="text-base font-extrabold text-[#FFFFFF]">
                     قائمة الشقق الموجودة في المخطط ({form.apartments.length})
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-0.5 text-xs text-[#A99EBE]">
                     استخدم نفس أسماء المجموعات داخل ملف OBJ (مثل: apt1, apt1d, apt2, apt2d, apt3, apt4) لتفعيل التظليل والتركيز التلقائي.
                   </p>
                 </div>
@@ -1337,7 +1359,7 @@ export function AdminDashboard() {
                 <button
                   type="button"
                   onClick={handleAddApartmentRow}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600/15 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-600/25 dark:text-sky-300"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-[#CBB07A]/50 bg-[#25183F] px-3.5 py-1.5 text-xs font-bold text-[#DFC080] transition-colors hover:bg-[#CBB07A] hover:text-[#130B22]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>إضافة شقة</span>
@@ -1352,27 +1374,24 @@ export function AdminDashboard() {
                   value={quickAptsText}
                   onChange={(e) => setQuickAptsText(e.target.value)}
                   placeholder="apt1, apt1d, apt2, apt2d, apt3, apt4"
-                  className="flex-1 rounded-xl border border-slate-200 bg-white/85 px-3.5 py-2 font-mono text-xs outline-none focus:border-sky-500 dark:border-white/15 dark:bg-slate-900/75 dark:text-white"
+                  className="flex-1 rounded-sm border border-[#CBB07A]/25 bg-[#130B22] px-3.5 py-2 font-mono text-xs text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                 />
                 <button
                   type="button"
                   onClick={handleApplyQuickApartments}
-                  className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2 text-xs font-bold text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                  className="cursor-pointer rounded-sm border border-[#CBB07A]/40 bg-[#25183F] px-4 py-2 text-xs font-bold text-[#DFC080] transition-colors hover:bg-[#CBB07A] hover:text-[#130B22]"
                 >
                   تحديث القائمة من الرموز
                 </button>
               </div>
 
-              {/* Editable Apartments Grid */}
-              <div className="mt-4 space-y-3">
+              {/* Clean Flat Apartment Rows */}
+              <div className="mt-5 divide-y divide-[#CBB07A]/15 overflow-hidden rounded-md border border-[#CBB07A]/25 bg-[#25183F]/75">
                 {form.apartments.map((apt, idx) => (
-                  <div
-                    key={`${apt.id}-${idx}`}
-                    className="space-y-3 rounded-2xl border border-slate-200/70 bg-white/75 p-3.5 dark:border-white/10 dark:bg-slate-900/65"
-                  >
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                  <div key={`${apt.id}-${idx}`} className="space-y-3 p-4">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
                       <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                        <label className="mb-1 block text-[10px] font-bold text-[#A99EBE]">
                           رمز المجموعة
                         </label>
                         <input
@@ -1381,12 +1400,12 @@ export function AdminDashboard() {
                           value={apt.id}
                           onChange={(e) => updateApartmentRow(idx, { id: e.target.value })}
                           placeholder="apt1"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                          className="w-full rounded-sm border border-[#CBB07A]/20 bg-[#130B22] px-2.5 py-1.5 font-mono text-xs text-[#FFFFFF] outline-none focus:border-[#DFC080]"
                         />
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                        <label className="mb-1 block text-[10px] font-bold text-[#A99EBE]">
                           اسم الشقة
                         </label>
                         <input
@@ -1394,12 +1413,12 @@ export function AdminDashboard() {
                           value={apt.label}
                           onChange={(e) => updateApartmentRow(idx, { label: e.target.value })}
                           placeholder="شقة 1"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                          className="w-full rounded-sm border border-[#CBB07A]/20 bg-[#130B22] px-2.5 py-1.5 text-xs text-[#FFFFFF] outline-none focus:border-[#DFC080]"
                         />
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                        <label className="mb-1 block text-[10px] font-bold text-[#6FC4A2]">
                           مساحة الشقة (صافي)
                         </label>
                         <input
@@ -1407,12 +1426,12 @@ export function AdminDashboard() {
                           value={apt.netArea ?? ''}
                           onChange={(e) => updateApartmentRow(idx, { netArea: e.target.value })}
                           placeholder="مثلاً: 100.9 م²"
-                          className="w-full rounded-xl border border-emerald-500/30 bg-white px-2.5 py-1.5 text-xs focus:border-emerald-500 dark:border-emerald-500/30 dark:bg-slate-950 dark:text-white"
+                          className="w-full rounded-sm border border-[#6FC4A2]/35 bg-[#130B22] px-2.5 py-1.5 text-xs text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#6FC4A2]"
                         />
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[10px] font-bold text-sky-700 dark:text-sky-400">
+                        <label className="mb-1 block text-[10px] font-bold text-[#DFC080]">
                           المساحة مع الوجيبة
                         </label>
                         <input
@@ -1425,12 +1444,12 @@ export function AdminDashboard() {
                             })
                           }
                           placeholder="مثلاً: 116 م²"
-                          className="w-full rounded-xl border border-sky-500/30 bg-white px-2.5 py-1.5 text-xs focus:border-sky-500 dark:border-sky-500/30 dark:bg-slate-950 dark:text-white"
+                          className="w-full rounded-sm border border-[#CBB07A]/35 bg-[#130B22] px-2.5 py-1.5 text-xs text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                         />
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                        <label className="mb-1 block text-[10px] font-bold text-[#A99EBE]">
                           وصف إضافي / غرف
                         </label>
                         <input
@@ -1438,13 +1457,13 @@ export function AdminDashboard() {
                           value={apt.rooms ?? ''}
                           onChange={(e) => updateApartmentRow(idx, { rooms: e.target.value })}
                           placeholder="3 غرف وصالة"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                          className="w-full rounded-sm border border-[#CBB07A]/20 bg-[#130B22] px-2.5 py-1.5 text-xs text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                         />
                       </div>
 
-                      <div className="sm:col-span-2 flex items-end gap-1.5">
+                      <div className="flex items-end gap-1.5 sm:col-span-2">
                         <div className="flex-1">
-                          <label className="mb-1 block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                          <label className="mb-1 block text-[10px] font-bold text-[#A99EBE]">
                             الحالة
                           </label>
                           <select
@@ -1452,7 +1471,7 @@ export function AdminDashboard() {
                             onChange={(e) =>
                               updateApartmentRow(idx, { status: e.target.value as ApartmentStatus })
                             }
-                            className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-white"
+                            className="w-full rounded-sm border border-[#CBB07A]/20 bg-[#130B22] px-2 py-1.5 text-xs text-[#FFFFFF] outline-none focus:border-[#DFC080]"
                           >
                             <option value="available">متاحة</option>
                             <option value="reserved">محجوزة</option>
@@ -1462,7 +1481,7 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() => removeApartmentRow(idx)}
-                          className="flex h-[30px] w-8 shrink-0 items-center justify-center rounded-xl text-rose-500 hover:bg-rose-500/10"
+                          className="flex h-[30px] w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-rose-400 transition-colors hover:bg-rose-500/15"
                           title="حذف الشقة"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -1470,16 +1489,16 @@ export function AdminDashboard() {
                       </div>
                     </div>
 
-                    {/* Per-Apartment Manual Floor Prices */}
-                    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5 dark:border-amber-400/20 dark:bg-amber-400/5">
+                    {/* Per-Apartment Manual Floor Prices (flat right-accented strip, no double borders) */}
+                    <div className="border-r-2 border-[#CBB07A]/60 pr-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300">
+                        <span className="text-[11px] font-bold text-[#DFC080]">
                           الأسعار حسب الطابق / الدور ({apt.floorPrices?.length ?? 0})
                         </span>
                         <button
                           type="button"
                           onClick={() => addFloorPriceRow(idx)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-800 transition hover:bg-amber-500/25 dark:text-amber-200"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-sm border border-[#CBB07A]/40 bg-[#130B22] px-2.5 py-1 text-[11px] font-bold text-[#DFC080] transition-colors hover:bg-[#CBB07A] hover:text-[#130B22]"
                         >
                           <Plus className="h-3 w-3" />
                           <span>إضافة طابق وسعر</span>
@@ -1487,19 +1506,19 @@ export function AdminDashboard() {
                       </div>
 
                       {apt.floorPrices && apt.floorPrices.length > 0 && (
-                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                           {apt.floorPrices.map((fp, pIdx) => {
                             const rowStatus: ApartmentStatus = fp.status ?? 'available';
                             const isSold = rowStatus === 'sold';
                             return (
                               <div
                                 key={pIdx}
-                                className={`flex flex-wrap items-center gap-1.5 rounded-xl border p-1.5 ${
+                                className={`flex flex-wrap items-center gap-1.5 rounded-sm px-2 py-1.5 ${
                                   isSold
-                                    ? 'border-rose-500/35 bg-rose-500/10 dark:border-rose-500/30 dark:bg-rose-950/35'
+                                    ? 'bg-rose-950/50'
                                     : rowStatus === 'reserved'
-                                      ? 'border-orange-500/35 bg-orange-500/10 dark:border-orange-500/30 dark:bg-orange-950/25'
-                                      : 'border-amber-500/20 bg-white/90 dark:border-white/10 dark:bg-slate-950/90'
+                                      ? 'bg-amber-950/35'
+                                      : 'bg-[#130B22]/90'
                                 }`}
                               >
                                 <input
@@ -1509,7 +1528,7 @@ export function AdminDashboard() {
                                     updateFloorPriceRow(idx, pIdx, { floor: e.target.value })
                                   }
                                   placeholder="الطابق (مثلاً: الأول)"
-                                  className="min-w-[90px] flex-1 rounded-lg border border-slate-200 bg-white/75 px-2 py-1 text-xs outline-none focus:border-amber-500 dark:border-white/10 dark:bg-slate-900/70 dark:text-white"
+                                  className="min-w-[80px] flex-1 border-b border-[#CBB07A]/25 bg-transparent px-1.5 py-1 text-xs text-[#FFFFFF] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                                 />
 
                                 <select
@@ -1519,12 +1538,12 @@ export function AdminDashboard() {
                                       status: e.target.value as ApartmentStatus,
                                     })
                                   }
-                                  className={`rounded-lg border px-1.5 py-1 text-[11px] font-bold outline-none ${
+                                  className={`rounded-sm px-1.5 py-1 text-[11px] font-bold outline-none ${
                                     isSold
-                                      ? 'border-rose-500/40 bg-rose-600 text-white'
+                                      ? 'bg-rose-600 text-white'
                                       : rowStatus === 'reserved'
-                                        ? 'border-orange-500/40 bg-amber-600 text-white'
-                                        : 'border-slate-200 bg-white text-slate-700 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200'
+                                        ? 'bg-amber-600 text-white'
+                                        : 'bg-[#25183F] text-[#DFC080]'
                                   }`}
                                 >
                                   <option value="available">متاح (بسعر)</option>
@@ -1533,7 +1552,7 @@ export function AdminDashboard() {
                                 </select>
 
                                 {isSold ? (
-                                  <span className="flex h-[26px] w-24 items-center justify-center rounded-lg bg-rose-500/15 px-2 text-[11px] font-extrabold text-rose-700 dark:text-rose-300">
+                                  <span className="flex h-[24px] w-20 items-center justify-center rounded-sm bg-rose-500/20 px-2 text-[11px] font-extrabold text-rose-300">
                                     مباعة
                                   </span>
                                 ) : (
@@ -1544,14 +1563,14 @@ export function AdminDashboard() {
                                       updateFloorPriceRow(idx, pIdx, { price: e.target.value })
                                     }
                                     placeholder="السعر (42,000$)"
-                                    className="min-w-0 w-24 rounded-lg border border-slate-200 bg-white/75 px-2 py-1 text-xs font-bold outline-none focus:border-amber-500 dark:border-white/10 dark:bg-slate-900/70 dark:text-amber-300"
+                                    className="w-24 border-b border-[#CBB07A]/25 bg-transparent px-1.5 py-1 text-xs font-bold text-[#DFC080] placeholder-[#7B6E94] outline-none focus:border-[#DFC080]"
                                   />
                                 )}
 
                                 <button
                                   type="button"
                                   onClick={() => removeFloorPriceRow(idx, pIdx)}
-                                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/10"
+                                  className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-rose-400 hover:bg-rose-500/15"
                                   title="حذف الطابق"
                                 >
                                   <X className="h-3.5 w-3.5" />
@@ -1568,13 +1587,13 @@ export function AdminDashboard() {
             </div>
 
             {/* Form Submit Row */}
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#CBB07A]/20 pt-5">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#D7CFE4]">
                 <input
                   type="checkbox"
                   checked={form.visible}
                   onChange={(e) => setForm((p) => ({ ...p, visible: e.target.checked }))}
-                  className="h-4 w-4 rounded accent-sky-600"
+                  className="h-4 w-4 accent-[#CBB07A]"
                 />
                 <span>إظهار المخطط مباشرة في الصفحة الرئيسية</span>
               </label>
@@ -1582,7 +1601,7 @@ export function AdminDashboard() {
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-l from-sky-600 to-teal-600 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-sky-600/25 transition hover:from-sky-500 hover:to-teal-500 disabled:opacity-60"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-sm bg-[#CBB07A] px-7 py-3 text-sm font-extrabold text-[#130B22] transition-colors hover:bg-[#DFC080] disabled:opacity-60"
               >
                 {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 <span>{editingId ? 'حفظ التعديلات' : 'إضافة وحفظ المخطط'}</span>
@@ -1592,21 +1611,25 @@ export function AdminDashboard() {
         </section>
 
         {/* Existing Plans List (Manage & Reorder) */}
-        <section className="glass-panel rounded-[2rem] p-6 sm:p-8 shadow-xl">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <section className="border-t border-[#CBB07A]/25 pt-10">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
+              <span className="text-xs font-bold tracking-wide text-[#CBB07A]">
+                قائمة المشاريع المرفوعة
+              </span>
+              <h2 className="mt-1 text-2xl font-extrabold text-[#FFFFFF]">
                 المخططات المعروضة ({projects.length})
               </h2>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-[#A99EBE]">
                 يمكنك إعادة ترتيب ظهور المخططات في الصفحة الرئيسية أو تعديلها أو حذفها.
               </p>
             </div>
 
             {hasOverrides && (
               <button
+                type="button"
                 onClick={handleResetOverrides}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-[#CBB07A]/45 bg-[#25183F] px-3.5 py-2 text-xs font-bold text-[#DFC080] hover:bg-[#CBB07A] hover:text-[#130B22]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>إلغاء تعديلات المتصفح والعودة للأصل</span>
@@ -1615,17 +1638,17 @@ export function AdminDashboard() {
           </div>
 
           {loading ? (
-            <div className="py-12 text-center text-sm text-slate-500">جاري تحميل القائمة...</div>
+            <div className="py-12 text-center text-sm text-[#A99EBE]">جاري تحميل القائمة...</div>
           ) : projects.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">
+            <div className="rounded-md border border-[#CBB07A]/20 bg-[#25183F] py-12 text-center text-sm text-[#A99EBE]">
               لا توجد مخططات حالياً. أضف أول مخطط من النموذج أعلاه.
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="divide-y divide-[#CBB07A]/15 overflow-hidden rounded-md border border-[#CBB07A]/25 bg-[#25183F]/75">
               {projects.map((plan, idx) => (
                 <div
                   key={plan.id}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/70 bg-white/75 p-4 transition hover:border-sky-400/50 sm:flex-row sm:items-center dark:border-white/10 dark:bg-slate-900/65"
+                  className="flex flex-col justify-between gap-4 p-4 transition-colors hover:bg-[#25183F] sm:flex-row sm:items-center"
                 >
                   <div className="flex items-center gap-4">
                     {/* Order Controls */}
@@ -1635,7 +1658,7 @@ export function AdminDashboard() {
                         disabled={idx === 0}
                         onClick={() => handleMove(idx, -1)}
                         title="تحريك لأعلى"
-                        className="rounded-lg border border-slate-200 p-1 text-slate-600 transition hover:bg-sky-50 disabled:opacity-30 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/10"
+                        className="cursor-pointer rounded-sm border border-[#CBB07A]/25 bg-[#130B22] p-1 text-[#D7CFE4] transition-colors hover:border-[#CBB07A] hover:text-[#DFC080] disabled:opacity-30"
                       >
                         <ArrowUp className="h-3.5 w-3.5" />
                       </button>
@@ -1644,13 +1667,13 @@ export function AdminDashboard() {
                         disabled={idx === projects.length - 1}
                         onClick={() => handleMove(idx, 1)}
                         title="تحريك لأسفل"
-                        className="rounded-lg border border-slate-200 p-1 text-slate-600 transition hover:bg-sky-50 disabled:opacity-30 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/10"
+                        className="cursor-pointer rounded-sm border border-[#CBB07A]/25 bg-[#130B22] p-1 text-[#D7CFE4] transition-colors hover:border-[#CBB07A] hover:text-[#DFC080] disabled:opacity-30"
                       >
                         <ArrowDown className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
-                    <div className="h-16 w-24 shrink-0 overflow-hidden rounded-xl bg-slate-900">
+                    <div className="h-16 w-24 shrink-0 overflow-hidden rounded-sm border border-[#CBB07A]/30 bg-[#130B22]">
                       <ResolvedImage
                         src={plan.thumbnail}
                         alt={plan.name}
@@ -1660,20 +1683,20 @@ export function AdminDashboard() {
 
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                        <h3 className="text-sm font-extrabold text-[#FFFFFF]">
                           {plan.name}
                         </h3>
-                        <span className="rounded-lg bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                        <span className="rounded-sm border border-[#CBB07A]/30 bg-[#130B22] px-2 py-0.5 text-[10px] font-bold text-[#DFC080]">
                           {plan.viewerType === 'html' ? 'HTML' : 'OBJ + MTL'}
                         </span>
                         {!plan.visible && (
-                          <span className="rounded-lg bg-slate-500/15 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                          <span className="rounded-sm bg-white/10 px-2 py-0.5 text-[10px] font-bold text-[#A99EBE]">
                             مخفي
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        {plan.floor} • {plan.apartments.length} شقق
+                      <p className="mt-1 text-xs text-[#A99EBE]">
+                        {plan.floor} · {plan.apartments.length} شقق
                       </p>
                     </div>
                   </div>
@@ -1683,7 +1706,7 @@ export function AdminDashboard() {
                     <Link
                       href={`/viewer/${encodeURIComponent(plan.id)}`}
                       target="_blank"
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/10"
+                      className="inline-flex items-center gap-1 rounded-sm border border-[#CBB07A]/30 bg-[#130B22] px-3 py-1.5 text-xs font-bold text-[#F7F2E8] transition-colors hover:border-[#CBB07A] hover:text-[#DFC080]"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       <span>معاينة</span>
@@ -1692,7 +1715,7 @@ export function AdminDashboard() {
                     <button
                       type="button"
                       onClick={() => handleToggleVisibility(plan)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/10"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-sm border border-[#CBB07A]/30 bg-[#130B22] px-3 py-1.5 text-xs font-bold text-[#D7CFE4] transition-colors hover:border-[#CBB07A] hover:text-[#DFC080]"
                     >
                       {plan.visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                       <span>{plan.visible ? 'إخفاء' : 'إظهار'}</span>
@@ -1701,7 +1724,7 @@ export function AdminDashboard() {
                     <button
                       type="button"
                       onClick={() => handleEditPlan(plan)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-500/25 dark:text-sky-300"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-sm bg-[#CBB07A] px-3 py-1.5 text-xs font-extrabold text-[#130B22] transition-colors hover:bg-[#DFC080]"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                       <span>تعديل</span>
@@ -1712,14 +1735,14 @@ export function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() => handleDeletePlan(plan.id)}
-                          className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                          className="cursor-pointer rounded-sm bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
                         >
                           تأكيد الحذف
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-600 dark:border-white/15 dark:text-slate-300"
+                          className="cursor-pointer rounded-sm border border-[#CBB07A]/30 px-2.5 py-1.5 text-xs font-bold text-[#A99EBE]"
                         >
                           إلغاء
                         </button>
@@ -1728,7 +1751,7 @@ export function AdminDashboard() {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(plan.id)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-500/20 dark:text-rose-300"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-sm border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-300 transition-colors hover:bg-rose-500/20"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>حذف</span>
